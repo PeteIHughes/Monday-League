@@ -1,0 +1,388 @@
+import type { ActivePlayer, Course, ScoresMap, SlotKey, Team } from '../types/league';
+import {
+  areAllNineHolesCompleted,
+  computeHolePlayerMetrics,
+  computeMatchSummary,
+} from '../utils/scoring';
+import { SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
+import styles from './HoleEntryPage.module.css';
+
+interface HoleEntryPageProps {
+  course: Course | null;
+  activeHole: number;
+  teamAInfo: Team | null;
+  teamBInfo: Team | null;
+  teamAPlayers: ActivePlayer[];
+  teamBPlayers: ActivePlayer[];
+  scores: ScoresMap;
+  onSelectHole: (holeIndex: number) => void;
+  onScoreChange: (slotKey: SlotKey, holeIndex: number, gross: number | null) => void;
+  onClearRequest: () => void;
+  onGoSetup: () => void;
+  onGoScorecard: () => void;
+  onExport: () => void;
+  isExporting: boolean;
+}
+
+function getTeamSlotScores(
+  players: ActivePlayer[],
+  scores: ScoresMap,
+  holeIdx: number
+): [number | null, number | null] {
+  return [
+    players[0] ? scores[players[0].slotKey][holeIdx] : null,
+    players[1] ? scores[players[1].slotKey][holeIdx] : null,
+  ];
+}
+
+export function HoleEntryPage({
+  course,
+  activeHole,
+  teamAInfo,
+  teamBInfo,
+  teamAPlayers,
+  teamBPlayers,
+  scores,
+  onSelectHole,
+  onScoreChange,
+  onClearRequest,
+  onGoSetup,
+  onGoScorecard,
+  onExport,
+  isExporting,
+}: HoleEntryPageProps) {
+  if (!course) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.emptyCard}>
+          <span>Select a course on Match Setup to start entering hole scores.</span>
+          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+            Go to Match Setup
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const par = course.pars[activeHole];
+  const strokeIndex = course.strokeIndex[activeHole];
+  const strokeIndexDisp = course.strokeIndexDisp[activeHole];
+
+  const activePlayers = [...teamAPlayers, ...teamBPlayers];
+  const canExport = areAllNineHolesCompleted(activePlayers, scores);
+  const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
+  const currentHolePoints = summary.holes[activeHole];
+
+  const teamALabel = teamAInfo?.name ?? 'Team A';
+  const teamBLabel = teamBInfo?.name ?? 'Team B';
+
+  const isHoleScoredForAll = (holeIdx: number): boolean => {
+    if (activePlayers.length === 0) return false;
+    return activePlayers.every((p) => scores[p.slotKey][holeIdx] !== null);
+  };
+
+  const handleStep = (player: ActivePlayer, delta: -1 | 1) => {
+    const current = scores[player.slotKey][activeHole];
+    if (current === null) {
+      onScoreChange(player.slotKey, activeHole, par);
+      return;
+    }
+    const next = Math.min(9, Math.max(1, current + delta));
+    onScoreChange(player.slotKey, activeHole, next);
+  };
+
+  return (
+    <div className={styles.page}>
+      <section className={styles.holeNavCard} aria-label="Hole navigation">
+        <div className={styles.holeNavTop}>
+          <button
+            type="button"
+            className={styles.prevNextBtn}
+            disabled={activeHole === 0}
+            onClick={() => onSelectHole(Math.max(0, activeHole - 1))}
+          >
+            <span className={styles.arrowGlyph} aria-hidden="true">&#129136;</span> Previous Hole
+          </button>
+
+          <div className={styles.holeHeaderInfo}>
+            <h1 className={styles.holeTitle}>
+              {course.name} · Hole {activeHole + 1}
+            </h1>
+            <div className={styles.holeMeta}>
+              Par {par} · Stroke Index {strokeIndexDisp}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={styles.prevNextBtn}
+            disabled={activeHole === 8}
+            onClick={() => onSelectHole(Math.min(8, activeHole + 1))}
+          >
+            Next Hole <span className={styles.arrowGlyph} aria-hidden="true">&#129138;</span>
+          </button>
+        </div>
+
+        <div className={styles.carousel} role="tablist" aria-label="Select hole 1 through 9">
+          {Array.from({ length: 9 }, (_, i) => {
+            const isActive = i === activeHole;
+            const isComplete = isHoleScoredForAll(i);
+            const [a0, a1] = getTeamSlotScores(teamAPlayers, scores, i);
+            const [b0, b1] = getTeamSlotScores(teamBPlayers, scores, i);
+
+            return (
+              <button
+                key={i}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={`Hole ${i + 1}`}
+                className={`${styles.carouselBtn} ${
+                  isComplete ? styles.carouselBtnComplete : ''
+                } ${isActive ? styles.carouselBtnActive : ''}`}
+                onClick={() => onSelectHole(i)}
+              >
+                <span className={styles.carouselHoleNum}>{i + 1}</span>
+
+                <span className={styles.miniRow} data-testid={`hole-${i + 1}-mini-a`}>
+                  {a0 !== null ? (
+                    <span className={styles.miniBadgeA}>{a0}</span>
+                  ) : (
+                    <span className={styles.miniSpacer} aria-hidden="true" />
+                  )}
+                  {a1 !== null ? (
+                    <span className={styles.miniBadgeA}>{a1}</span>
+                  ) : (
+                    <span className={styles.miniSpacer} aria-hidden="true" />
+                  )}
+                </span>
+
+                <span className={styles.miniRow} data-testid={`hole-${i + 1}-mini-b`}>
+                  {b0 !== null ? (
+                    <span className={styles.miniBadgeB}>{b0}</span>
+                  ) : (
+                    <span className={styles.miniSpacer} aria-hidden="true" />
+                  )}
+                  {b1 !== null ? (
+                    <span className={styles.miniBadgeB}>{b1}</span>
+                  ) : (
+                    <span className={styles.miniSpacer} aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {teamAInfo && teamAPlayers.length === 0 && teamBPlayers.length > 0 && (
+        <div className={styles.noShowNotice}>
+          {teamALabel} is a full team no-show (Scratch Hcp 0, +6 applies in Summary).
+        </div>
+      )}
+      {teamBInfo && teamBPlayers.length === 0 && teamAPlayers.length > 0 && (
+        <div className={styles.noShowNotice}>
+          {teamBLabel} is a full team no-show (Scratch Hcp 0, +6 applies in Summary).
+        </div>
+      )}
+
+      {activePlayers.length === 0 ? (
+        <div className={styles.emptyCard}>
+          <span>No active players selected. Update teams or attendance on Match Setup to enter player scores.</span>
+          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+            Go to Match Setup
+          </button>
+        </div>
+      ) : (
+        <section className={styles.playersList} aria-label="Hole player scores">
+          {activePlayers.map((player) => {
+            const gross = scores[player.slotKey][activeHole];
+            const metrics = computeHolePlayerMetrics(
+              gross,
+              par,
+              strokeIndex,
+              player.handicap
+            );
+            const isTeamA = player.side === 'A';
+
+            return (
+              <div
+                key={player.slotKey}
+                className={`${styles.playerRow} ${
+                  isTeamA ? styles.playerRowA : styles.playerRowB
+                }`}
+                data-testid={`hole-player-row-${player.slotKey}`}
+              >
+                {/* Left Zone: Player Info & Stroke Dots */}
+                <div className={styles.leftZone}>
+                  <div className={styles.nameDotsRow}>
+                    <span className={styles.playerName}>{player.name}</span>
+                    {metrics.dots > 0 && (
+                      <span
+                        className={styles.dotsGroup}
+                        aria-label={`${metrics.dots} handicap stroke dot${
+                          metrics.dots === 1 ? '' : 's'
+                        }`}
+                      >
+                        {Array.from({ length: metrics.dots }, (_, dIdx) => (
+                          <span key={dIdx} className={styles.strokeDot} aria-hidden="true" />
+                        ))}
+                      </span>
+                    )}
+                  </div>
+                  <div className={styles.playerSubRow}>
+                    <span className={isTeamA ? styles.teamLabelA : styles.teamLabelB}>
+                      {player.teamName}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className={isTeamA ? styles.hcpLabelA : styles.hcpLabelB}>
+                      Hcp {player.handicap}
+                    </span>
+                    {player.isSub && (
+                      <span
+                        className={`${styles.subBadge} ${
+                          isTeamA ? styles.subBadgeA : styles.subBadgeB
+                        }`}
+                      >
+                        SUB
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Center Zone: Score Entry */}
+                <div className={styles.centerZone}>
+                  <button
+                    type="button"
+                    className={styles.stepBtn}
+                    aria-label={`Decrease gross score for ${player.name}`}
+                    disabled={gross !== null && gross <= 1}
+                    onClick={() => handleStep(player, -1)}
+                  >
+                    −
+                  </button>
+                  <select
+                    aria-label={`Gross score for ${player.name} on Hole ${activeHole + 1}`}
+                    className={styles.scoreSelect}
+                    value={gross === null ? '' : String(gross)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      onScoreChange(
+                        player.slotKey,
+                        activeHole,
+                        val === '' ? null : Number(val)
+                      );
+                    }}
+                  >
+                    <option value="">--</option>
+                    {SCORE_OPTIONS.map((num) => (
+                      <option key={num} value={num}>
+                        {num}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className={styles.stepBtn}
+                    aria-label={`Increase gross score for ${player.name}`}
+                    disabled={gross !== null && gross >= 9}
+                    onClick={() => handleStep(player, 1)}
+                  >
+                    +
+                  </button>
+                </div>
+
+                {/* Right Zone: Per-Hole Readouts (Hidden until a Gross Score is entered) */}
+                <div className={styles.rightZone}>
+                  {gross !== null && metrics.grossDiffText !== null && (
+                    <>
+                      <span className={styles.grossLine}>
+                        Gross{' '}
+                        <span className={`ov-mini ${toneClass(metrics.grossTone)}`}>
+                          ({metrics.grossDiffText})
+                        </span>
+                      </span>
+                      {metrics.dots > 0 && metrics.net !== null && metrics.netDiffText !== null && (
+                        <span className={styles.netLine}>
+                          Net {metrics.net}{' '}
+                          <span className={toneClass(metrics.netTone)}>
+                            ({metrics.netDiffText})
+                          </span>
+                        </span>
+                      )}
+                      {metrics.isCapped && metrics.adj !== null && (
+                        <span className={styles.adjLine}>
+                          Adj <span className="tone-over">{metrics.adj}</span>
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {activePlayers.length > 0 && currentHolePoints.completed && (
+        <section className={styles.matchPointsCard} aria-label="Hole match points">
+          <div className={styles.matchPointsRow}>
+            <span className={styles.matchPointsLabel}>
+              Hole {activeHole + 1} Match Points
+            </span>
+            <div className={styles.matchPointsValues} data-testid="hole-match-points">
+              <span className={styles.pointsTeamA}>{teamALabel}</span>
+              <span className={styles.scorePair}>
+                <span className={styles.pointsTeamA}>{currentHolePoints.totalPtsA}</span>
+                <span className={styles.pointsDivider} aria-hidden="true">/</span>
+                <span className={styles.pointsTeamB}>{currentHolePoints.totalPtsB}</span>
+              </span>
+              <span className={styles.pointsTeamB}>{teamBLabel}</span>
+            </div>
+          </div>
+          <div className={styles.matchPointsSub} data-testid="hole-match-subpoints">
+            <span className={styles.subPointGroup}>
+              <span>Individual</span>
+              <span className={styles.subScorePair}>
+                <span className={styles.pointsTeamA}>{currentHolePoints.bestNetPtsA}</span>
+                <span className={styles.pointsDivider} aria-hidden="true">/</span>
+                <span className={styles.pointsTeamB}>{currentHolePoints.bestNetPtsB}</span>
+              </span>
+            </span>
+            <span className={styles.subPointGroup}>
+              <span>Team</span>
+              <span className={styles.subScorePair}>
+                <span className={styles.pointsTeamA}>{currentHolePoints.combinedNetPtsA}</span>
+                <span className={styles.pointsDivider} aria-hidden="true">/</span>
+                <span className={styles.pointsTeamB}>{currentHolePoints.combinedNetPtsB}</span>
+              </span>
+            </span>
+          </div>
+        </section>
+      )}
+
+      <footer className={styles.footerActions}>
+        <div className={styles.footerLeft}>
+          <button type="button" className={styles.secondaryBtn} onClick={onClearRequest}>
+            Clear
+          </button>
+          <button type="button" className={styles.primaryBtn} onClick={onGoScorecard}>
+            Scorecard
+          </button>
+        </div>
+
+        {canExport && (
+          <button
+            id="hole-export-btn"
+            type="button"
+            className={styles.exportBtn}
+            disabled={isExporting}
+            onClick={onExport}
+          >
+            {isExporting ? 'Exporting...' : 'Export'}
+          </button>
+        )}
+      </footer>
+    </div>
+  );
+}

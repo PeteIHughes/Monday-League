@@ -1,0 +1,6 @@
+{
+  "name": "Monday League",
+  "description": "Mobile-first 9-hole golf league match-play scoring app for 16 players across 8 teams, 16 weeks, and 4 courses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

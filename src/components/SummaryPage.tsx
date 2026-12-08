@@ -1,0 +1,311 @@
+import type { ActivePlayer, Course, ScoresMap, Team } from '../types/league';
+import { computeMatchSummary, computePlayerTotals } from '../utils/scoring';
+import { toneClass } from '../utils/uiHelpers';
+import styles from './SummaryPage.module.css';
+
+interface SummaryPageProps {
+  week: number | null;
+  course: Course | null;
+  teamAInfo: Team | null;
+  teamBInfo: Team | null;
+  teamAPlayers: ActivePlayer[];
+  teamBPlayers: ActivePlayer[];
+  scores: ScoresMap;
+  onClearRequest: () => void;
+  onGoSetup: () => void;
+}
+
+export function SummaryPage({
+  week,
+  course,
+  teamAInfo,
+  teamBInfo,
+  teamAPlayers,
+  teamBPlayers,
+  scores,
+  onClearRequest,
+  onGoSetup,
+}: SummaryPageProps) {
+  if (!course) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.headerRow}>
+          <h1 className={styles.pageTitle}>Match Summary</h1>
+        </div>
+        <div className={styles.emptyCard}>
+          <span>Select a course on Match Setup to view the match summary.</span>
+          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+            Go to Match Setup
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const totalPar = course.pars.reduce((sum, p) => sum + p, 0);
+  const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
+  const teamALabel = teamAInfo?.name ?? 'Team A';
+  const teamBLabel = teamBInfo?.name ?? 'Team B';
+  const hasTeamAGhost = Boolean(teamAInfo && teamAPlayers.length === 0);
+  const hasTeamBGhost = Boolean(teamBInfo && teamBPlayers.length === 0);
+  const hasTeamASection = teamAPlayers.length > 0 || hasTeamAGhost;
+  const hasTeamBSection = teamBPlayers.length > 0 || hasTeamBGhost;
+
+  const totalBestA = summary.holes.reduce((s, h) => s + (h.completed ? h.bestNetPtsA : 0), 0);
+  const totalBestB = summary.holes.reduce((s, h) => s + (h.completed ? h.bestNetPtsB : 0), 0);
+  const totalCombA = summary.holes.reduce(
+    (s, h) => s + (h.completed ? h.combinedNetPtsA : 0),
+    0
+  );
+  const totalCombB = summary.holes.reduce(
+    (s, h) => s + (h.completed ? h.combinedNetPtsB : 0),
+    0
+  );
+
+  const renderPlayerCard = (player: ActivePlayer) => {
+    const totals = computePlayerTotals(
+      course,
+      scores[player.slotKey],
+      player.handicap
+    );
+    const isTeamA = player.side === 'A';
+
+    return (
+      <div
+        key={player.slotKey}
+        className={isTeamA ? styles.playerTotalCardA : styles.playerTotalCardB}
+      >
+        <div className={styles.playerHeaderRow}>
+          <div className={styles.playerNameGroup}>
+            <span className={styles.playerName}>{player.name}</span>
+            {player.isSub && (
+              <span
+                className={`${styles.subBadge} ${
+                  isTeamA ? styles.subBadgeA : styles.subBadgeB
+                }`}
+              >
+                SUB
+              </span>
+            )}
+          </div>
+
+          {totals.adjTotal !== null && (
+            <div className={styles.adjCallout} data-testid={`summary-adj-${player.slotKey}`}>
+              <span className={styles.adjCalloutLabel}>Adj</span>
+              <span className={styles.adjCalloutValue}>{totals.adjTotal}</span>
+            </div>
+          )}
+        </div>
+
+        <div className={styles.playerMetaRow}>
+          <span className={styles.playerSubMeta}>
+            <span className={isTeamA ? styles.teamLabelA : styles.teamLabelB}>
+              {player.teamName}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={isTeamA ? styles.hcpLabelA : styles.hcpLabelB}>
+              Hcp {player.handicap}
+            </span>
+          </span>
+
+          {totals.grossTotal !== null && totals.netTotal !== null && (
+            <span className={styles.playerSecondaryStats}>
+              <span>
+                Gross {totals.grossTotal}{' '}
+                <span className={toneClass(totals.grossTone)}>
+                  ({totals.grossDiffText})
+                </span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Net {totals.netTotal}{' '}
+                <span className={toneClass(totals.netTone)}>
+                  ({totals.netDiffText})
+                </span>
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.headerRow}>
+        <h1 className={styles.pageTitle}>Match Summary</h1>
+        <div className={styles.matchContext}>
+          {week !== null ? `Week ${week} · ` : ''}
+          {course.name} · Par {totalPar}
+        </div>
+      </div>
+
+      <section className={styles.scoreboardCard} aria-label="Final Match Totals">
+        <div className={styles.scoreboardGrid}>
+          <div className={styles.teamScoreBlockA}>
+            <span className={styles.teamName}>{teamALabel}</span>
+            <span className={styles.teamPoints} data-testid="summary-points-a">
+              {summary.totalPointsA}
+            </span>
+          </div>
+
+          <span className={styles.vsDivider}>vs</span>
+
+          <div className={styles.teamScoreBlockB}>
+            <span className={styles.teamName}>{teamBLabel}</span>
+            <span className={styles.teamPoints} data-testid="summary-points-b">
+              {summary.totalPointsB}
+            </span>
+          </div>
+        </div>
+
+        <div className={styles.scoreboardFooter}>
+          <span>{summary.completedHolesCount} / 9 Holes Scored</span>
+        </div>
+      </section>
+
+      <section className={styles.card} aria-label="Player Round Totals">
+        <h2 className={styles.sectionHeading}>Player Round Totals</h2>
+        <div className={styles.playerTotalsGrid}>
+          {hasTeamASection && (
+            <div className={styles.teamPlayersColumn}>
+              {teamAPlayers.map(renderPlayerCard)}
+              {hasTeamAGhost && (
+                <div className={styles.playerTotalCardA}>
+                  <div className={styles.playerHeaderRow}>
+                    <span className={styles.playerName}>{teamALabel} (No-Show)</span>
+                  </div>
+                  <div className={styles.playerMetaRow}>
+                    <span className={styles.playerSubMeta}>
+                      Scratch <span className={styles.hcpLabelA}>Hcp 0</span> · +6 over par
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {hasTeamASection && hasTeamBSection && (
+            <span className={styles.playerVsDivider}>vs</span>
+          )}
+
+          {hasTeamBSection && (
+            <div className={styles.teamPlayersColumn}>
+              {teamBPlayers.map(renderPlayerCard)}
+              {hasTeamBGhost && (
+                <div className={styles.playerTotalCardB}>
+                  <div className={styles.playerHeaderRow}>
+                    <span className={styles.playerName}>{teamBLabel} (No-Show)</span>
+                  </div>
+                  <div className={styles.playerMetaRow}>
+                    <span className={styles.playerSubMeta}>
+                      Scratch <span className={styles.hcpLabelB}>Hcp 0</span> · +6 over par
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className={styles.card} aria-label="Hole-by-Hole Points">
+        <h2 className={styles.sectionHeading}>Hole-by-Hole Points</h2>
+        <div className={styles.tableWrap}>
+          <table className={styles.pointsTable}>
+            <thead>
+              <tr>
+                <th scope="col">Hole</th>
+                <th scope="col">Par</th>
+                <th scope="col">SI</th>
+                <th scope="col">Individual Net</th>
+                <th scope="col">Team Net</th>
+                <th scope="col">Hole Pts</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.holes.map((h) => (
+                <tr key={h.holeIndex}>
+                  <td>Hole {h.holeIndex + 1}</td>
+                  <td>{h.par}</td>
+                  <td>{h.strokeIndexDisp}</td>
+                  <td>
+                    {h.completed ? (
+                      <>
+                        <span className={styles.ptsHighlight}>
+                          <span className={styles.pointsTeamA}>{h.bestNetPtsA}</span>
+                          <span className={styles.pointsSep}> - </span>
+                          <span className={styles.pointsTeamB}>{h.bestNetPtsB}</span>
+                        </span>
+                        <span className={styles.subDetail}>
+                          Net <span className={styles.pointsTeamA}>{h.teamABestNet}</span> vs{' '}
+                          <span className={styles.pointsTeamB}>{h.teamBBestNet}</span>
+                        </span>
+                      </>
+                    ) : (
+                      '--'
+                    )}
+                  </td>
+                  <td>
+                    {h.completed ? (
+                      <>
+                        <span className={styles.ptsHighlight}>
+                          <span className={styles.pointsTeamA}>{h.combinedNetPtsA}</span>
+                          <span className={styles.pointsSep}> - </span>
+                          <span className={styles.pointsTeamB}>{h.combinedNetPtsB}</span>
+                        </span>
+                        <span className={styles.subDetail}>
+                          Net <span className={styles.pointsTeamA}>{h.teamACombinedNet}</span> vs{' '}
+                          <span className={styles.pointsTeamB}>{h.teamBCombinedNet}</span>
+                        </span>
+                      </>
+                    ) : (
+                      '--'
+                    )}
+                  </td>
+                  <td className={styles.ptsHighlight}>
+                    {h.completed ? (
+                      <>
+                        <span className={styles.pointsTeamA}>{h.totalPtsA}</span>
+                        <span className={styles.pointsSep}> - </span>
+                        <span className={styles.pointsTeamB}>{h.totalPtsB}</span>
+                      </>
+                    ) : (
+                      '--'
+                    )}
+                  </td>
+                </tr>
+              ))}
+              <tr className={styles.totalRow}>
+                <td>Total</td>
+                <td>{course.pars.reduce((a, b) => a + b, 0)}</td>
+                <td>—</td>
+                <td>
+                  <span className={styles.pointsTeamA}>{totalBestA}</span>
+                  <span className={styles.pointsSep}> - </span>
+                  <span className={styles.pointsTeamB}>{totalBestB}</span>
+                </td>
+                <td>
+                  <span className={styles.pointsTeamA}>{totalCombA}</span>
+                  <span className={styles.pointsSep}> - </span>
+                  <span className={styles.pointsTeamB}>{totalCombB}</span>
+                </td>
+                <td className={styles.ptsHighlight}>
+                  <span className={styles.pointsTeamA}>{summary.totalPointsA}</span>
+                  <span className={styles.pointsSep}> - </span>
+                  <span className={styles.pointsTeamB}>{summary.totalPointsB}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div className={styles.actionsBar}>
+        <button type="button" className={styles.clearBtn} onClick={onClearRequest}>
+          Clear
+        </button>
+      </div>
+    </div>
+  );
+}
