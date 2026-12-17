@@ -2,11 +2,14 @@ import { COURSES } from '../data/leagueData';
 import type {
   HoleScoresArray,
   PersistedLeagueState,
+  PlayerStatusRecord,
   ScoresMap,
   TeamSetup,
 } from '../types/league';
+import { MAX_HOLE_SCORE, MIN_HOLE_SCORE } from './uiHelpers';
 
-const STORAGE_KEY = 'monday_league_state_v2';
+const STORAGE_KEY = 'monday_league_state_v1';
+const STATUS_STORAGE_KEY = 'monday_league_player_statuses_v1';
 
 export function createEmptyHoleScores(): HoleScoresArray {
   return Array.from({ length: 9 }, () => null);
@@ -49,7 +52,12 @@ function sanitizeHoleArray(raw: unknown): HoleScoresArray {
     return createEmptyHoleScores();
   }
   return raw.map((item) => {
-    if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= 9) {
+    if (
+      typeof item === 'number' &&
+      Number.isInteger(item) &&
+      item >= MIN_HOLE_SCORE &&
+      item <= MAX_HOLE_SCORE
+    ) {
       return item;
     }
     return null;
@@ -92,10 +100,10 @@ export function loadPersistedState(): PersistedLeagueState {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PersistedLeagueState>;
 
-    const validPages = new Set(['match', 'hole', 'card', 'summary']);
+    const validPages = new Set(['match', 'card', 'hole', 'summary', 'standings', 'absence']);
     const page = parsed.page && validPages.has(parsed.page) ? parsed.page : defaults.page;
     const week =
-      typeof parsed.week === 'number' && parsed.week >= 1 && parsed.week <= 16
+      typeof parsed.week === 'number' && parsed.week >= 1 && parsed.week <= 52
         ? parsed.week
         : null;
     const courseId =
@@ -143,6 +151,52 @@ export function savePersistedState(state: PersistedLeagueState): void {
   }
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function loadStoredPlayerStatuses(): PlayerStatusRecord[] {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(STATUS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is PlayerStatusRecord =>
+        Boolean(item) &&
+        (typeof item.week === 'number' || item.week === null) &&
+        typeof item.playerName === 'string' &&
+        (item.role === 'player' || item.role === 'sub') &&
+        typeof item.teamName === 'string' &&
+        (item.status === 'present' || item.status === 'absent')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredPlayerStatuses(records: PlayerStatusRecord[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(STATUS_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function clearStoredAppCache(): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(STATUS_STORAGE_KEY);
   } catch {
     // Ignore storage quota or private-mode errors
   }

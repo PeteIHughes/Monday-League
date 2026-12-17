@@ -57,11 +57,11 @@
   }
 }
 
-.arrowGlyph {
-  font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', sans-serif;
-  font-weight: 800;
-  font-size: 1.05em;
-  line-height: 1;
+.arrowIcon {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+  display: block;
 }
 
 .prevNextBtn:hover:not(:disabled) {
@@ -417,13 +417,19 @@
   border-radius: var(--radius-sm);
   border: 2px solid var(--blue-700);
   background-color: var(--bg-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%231e3a8a' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  background-size: 10px 10px;
+  appearance: none;
+  -webkit-appearance: none;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 1.08rem;
+  font-size: 0.96rem;
   font-weight: 700;
   text-align: center;
   text-align-last: center;
-  padding: 0 2px;
+  padding: 0 14px 0 3px;
   cursor: pointer;
 }
 
@@ -436,6 +442,9 @@
   }
   .scoreSelect {
     width: 54px;
+    font-size: 1.05rem;
+    background-position: right 6px center;
+    padding: 0 17px 0 5px;
   }
 }
 

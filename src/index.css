@@ -17,7 +17,6 @@
   --blue-50: #f0f6ff;
 
   --green-700: #15803d;
-  --green-600: #16a34a;
   --green-800: #166534;
   --green-100: #dcfce7;
   --green-200: #bbf7d0;
@@ -25,8 +24,8 @@
   --red-600: #dc2626;
   --red-100: #fee2e2;
 
-  --purple-700: #6d28d9;
-  --purple-100: #f3e8ff;
+  --indigo-700: #3949ab;
+  --indigo-100: #e8eaf6;
 
   --text-primary: #0f1f38;
   --text-secondary: #415573;
@@ -83,14 +82,9 @@ input {
 
 button:focus-visible,
 select:focus-visible,
-input:focus-visible,
-a:focus-visible {
+input:focus-visible {
   outline: 3px solid var(--blue-600);
   outline-offset: 2px;
-}
-
-.tabular {
-  font-variant-numeric: tabular-nums;
 }
 
 .tone-over {
@@ -162,18 +156,6 @@ a:focus-visible {
   min-width: 32px;
   min-height: 32px;
   border-radius: var(--radius-sm);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,7 @@
 import type {
   ActivePlayer,
   Course,
+  ExportPayload,
   ExportRow,
   HoleMatchPoints,
   HolePlayerMetrics,
@@ -9,12 +10,37 @@ import type {
   ParRelationTone,
   Player,
   PlayerRoundTotals,
+  PlayerStatusRecord,
   ScoresMap,
   SlotKey,
   Team,
   TeamSetup,
   TeamSide,
 } from '../types/league';
+import { MAX_HOLE_SCORE, MIN_HOLE_SCORE } from './uiHelpers';
+
+/**
+ * Determine the lowest handicap in the match so the lowest-handicap player gets 0 dots
+ * and all other players receive dots relative to that lowest handicap.
+ * When one team is a full-team no-show, the fictitious scratch ghost has Hcp 0.
+ */
+export function getLowestMatchHandicap(
+  teamAPlayers: ActivePlayer[],
+  teamBPlayers: ActivePlayer[]
+): number {
+  const allPlayers = [...teamAPlayers, ...teamBPlayers];
+  if (allPlayers.length === 0) return 0;
+
+  const minPlayerHcp = Math.min(...allPlayers.map((p) => p.handicap));
+  if (teamAPlayers.length === 0 || teamBPlayers.length === 0) {
+    return Math.min(0, minPlayerHcp);
+  }
+  return minPlayerHcp;
+}
+
+export function getRelativeHandicap(playerHcp: number, lowestMatchHcp: number): number {
+  return Math.max(0, playerHcp - lowestMatchHcp);
+}
 
 /**
  * Calculate 9-hole handicap stroke dots for a single hole.
@@ -182,15 +208,17 @@ export function resolveTeamActivePlayers(
     const slotConfig = teamSetup.slots[idx];
     if (!slotConfig.isNoShow) {
       const regular = team.players[idx];
-      result.push({
-        slotKey,
-        side,
-        teamId: team.id,
-        teamName: team.name,
-        name: regular.name,
-        handicap: regular.handicap,
-        isSub: false,
-      });
+      if (regular) {
+        result.push({
+          slotKey,
+          side,
+          teamId: team.id,
+          teamName: team.name,
+          name: regular.name,
+          handicap: regular.handicap,
+          isSub: false,
+        });
+      }
     } else if (slotConfig.subName) {
       const sub = subs.find((s) => s.name === slotConfig.subName);
       if (sub) {
@@ -214,7 +242,8 @@ function resolveTeamHoleNet(
   scores: ScoresMap,
   holeIndex: number,
   par: number,
-  strokeIndex: number
+  strokeIndex: number,
+  lowestMatchHcp: number
 ): { completed: boolean; bestNet: number | null; combinedNet: number | null; isGhost: boolean } {
   if (players.length === 0) {
     // Full team no-show -> fictitious scratch player (Hcp 0) shooting +6 across 9 holes
@@ -233,7 +262,8 @@ function resolveTeamHoleNet(
     if (gross === null || Number.isNaN(gross)) {
       return { completed: false, bestNet: null, combinedNet: null, isGhost: false };
     }
-    const dots = calculateDots(player.handicap, strokeIndex);
+    const playingHcp = getRelativeHandicap(player.handicap, lowestMatchHcp);
+    const dots = calculateDots(playingHcp, strokeIndex);
     nets.push(gross - dots);
   }
 
@@ -288,8 +318,23 @@ export function computeHoleMatchPoints(
     };
   }
 
-  const sideA = resolveTeamHoleNet(teamAPlayers, scores, holeIndex, par, strokeIndex);
-  const sideB = resolveTeamHoleNet(teamBPlayers, scores, holeIndex, par, strokeIndex);
+  const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
+  const sideA = resolveTeamHoleNet(
+    teamAPlayers,
+    scores,
+    holeIndex,
+    par,
+    strokeIndex,
+    lowestMatchHcp
+  );
+  const sideB = resolveTeamHoleNet(
+    teamBPlayers,
+    scores,
+    holeIndex,
+    par,
+    strokeIndex,
+    lowestMatchHcp
+  );
 
   if (!sideA.completed || !sideB.completed || sideA.bestNet === null || sideB.bestNet === null || sideA.combinedNet === null || sideB.combinedNet === null) {
     return {
@@ -383,7 +428,7 @@ export function computeMatchSummary(
 
 /**
  * Returns true only when at least 1 active player exists and EVERY active player
- * has valid scores (1-9) entered for all 9 holes.
+ * has valid scores (1-12) entered for all 9 holes.
  */
 export function areAllNineHolesCompleted(
   activePlayers: ActivePlayer[],
@@ -391,25 +436,261 @@ export function areAllNineHolesCompleted(
 ): boolean {
   if (activePlayers.length === 0) return false;
   return activePlayers.every((player) =>
-    scores[player.slotKey].every((val) => val !== null && val >= 1 && val <= 9)
+    scores[player.slotKey].every(
+      (val) => val !== null && val >= MIN_HOLE_SCORE && val <= MAX_HOLE_SCORE
+    )
   );
 }
 
-export function buildExportRows(
-  week: number,
+export function getSubmitterNames(teams: Team[], subs: Player[]): string[] {
+  const nameSet = new Set<string>();
+  for (const team of teams) {
+    for (const player of team.players) {
+      const trimmed = player.name.trim();
+      if (trimmed) nameSet.add(trimmed);
+    }
+  }
+
+  for (const sub of subs) {
+    const trimmed = sub.name.trim();
+    if (trimmed) nameSet.add(trimmed);
+  }
+
+  return Array.from(nameSet).sort((a, b) => a.localeCompare(b));
+}
+
+function buildPlayerExportRow(
+  player: ActivePlayer,
   course: Course,
-  activePlayers: ActivePlayer[],
   scores: ScoresMap,
-  dateTime = new Date().toISOString()
-): ExportRow[] {
-  return activePlayers.map((player) => {
-    const totals = computePlayerTotals(course, scores[player.slotKey], player.handicap);
-    return {
-      dateTime,
-      week,
-      player: player.name,
-      scoreGross: totals.grossTotal ?? 0,
-      adj: totals.adjTotal ?? 0,
-    };
+  teamMatchPoints: number
+): ExportRow {
+  const totals = computePlayerTotals(course, scores[player.slotKey], player.handicap);
+  const holeScores = Array.from({ length: 9 }, (_, hIdx) => {
+    const val = scores[player.slotKey]?.[hIdx];
+    return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : '';
   });
+
+  return {
+    teamName: player.teamName,
+    team: player.side,
+    playerName: player.name,
+    isSub: player.isSub,
+    handicap: player.handicap,
+    scores: holeScores,
+    adjGrossTotal:
+      totals.holesCompleted > 0 && totals.adjTotal !== null ? totals.adjTotal : '',
+    matchPoints: teamMatchPoints,
+  };
+}
+
+function buildDummyTeamNoShowRow(
+  teamName: string,
+  side: TeamSide,
+  teamMatchPoints: number
+): ExportRow {
+  return {
+    teamName,
+    team: side,
+    playerName: 'No-Show',
+    isSub: false,
+    handicap: 0,
+    scores: Array.from({ length: 9 }, () => ''),
+    adjGrossTotal: '',
+    matchPoints: teamMatchPoints,
+  };
+}
+
+export function buildExportPayload(
+  week: number | null,
+  course: Course,
+  teamAPlayers: ActivePlayer[],
+  teamBPlayers: ActivePlayer[],
+  scores: ScoresMap,
+  submittedBy = '',
+  teamAName?: string,
+  teamBName?: string
+): ExportPayload {
+  const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
+  const resolvedTeamAName = teamAName ?? teamAPlayers[0]?.teamName ?? 'Team A';
+  const resolvedTeamBName = teamBName ?? teamBPlayers[0]?.teamName ?? 'Team B';
+
+  const rows: ExportRow[] = [];
+
+  if (teamAPlayers.length > 0) {
+    for (const player of teamAPlayers) {
+      rows.push(buildPlayerExportRow(player, course, scores, summary.totalPointsA));
+    }
+  } else if (teamAName) {
+    rows.push(buildDummyTeamNoShowRow(resolvedTeamAName, 'A', summary.totalPointsA));
+  }
+
+  if (teamBPlayers.length > 0) {
+    for (const player of teamBPlayers) {
+      rows.push(buildPlayerExportRow(player, course, scores, summary.totalPointsB));
+    }
+  } else if (teamBName) {
+    rows.push(buildDummyTeamNoShowRow(resolvedTeamBName, 'B', summary.totalPointsB));
+  }
+
+  return {
+    week,
+    course: course.name,
+    submittedBy,
+    teamMatchPoints: {
+      teamA: {
+        teamName: resolvedTeamAName,
+        points: summary.totalPointsA,
+      },
+      teamB: {
+        teamName: resolvedTeamBName,
+        points: summary.totalPointsB,
+      },
+    },
+    rows,
+  };
+}
+
+export function areAllPlayersNoShow(
+  teamA: TeamSetup,
+  teamB: TeamSetup,
+  teams: Team[]
+): boolean {
+  const hasTeamA = teams.some((t) => t.id === teamA.teamId);
+  const hasTeamB = teams.some((t) => t.id === teamB.teamId);
+  if (!hasTeamA || !hasTeamB) return false;
+
+  const allSlots = [...teamA.slots, ...teamB.slots];
+  return allSlots.every((slot) => slot.isNoShow && !slot.subName);
+}
+
+export function buildNoShowExportPayload(
+  week: number | null,
+  course: Course | null,
+  teamAInfo: Team,
+  teamBInfo: Team,
+  submittedBy = ''
+): ExportPayload {
+  const emptyHoleScores: (number | '')[] = Array.from({ length: 9 }, () => '');
+
+  const rows: ExportRow[] = [
+    {
+      teamName: teamAInfo.name,
+      team: 'A',
+      playerName: 'No-Show',
+      isSub: false,
+      handicap: 0,
+      scores: [...emptyHoleScores],
+      adjGrossTotal: '',
+      matchPoints: 0,
+    },
+    {
+      teamName: teamBInfo.name,
+      team: 'B',
+      playerName: 'No-Show',
+      isSub: false,
+      handicap: 0,
+      scores: [...emptyHoleScores],
+      adjGrossTotal: '',
+      matchPoints: 0,
+    },
+  ];
+
+  return {
+    week,
+    course: course?.name ?? '',
+    submittedBy,
+    teamMatchPoints: {
+      teamA: {
+        teamName: teamAInfo.name,
+        points: 0,
+      },
+      teamB: {
+        teamName: teamBInfo.name,
+        points: 0,
+      },
+    },
+    rows,
+  };
+}
+
+export function applyAbsentPlayersToMatchState(
+  teamA: TeamSetup,
+  teamB: TeamSetup,
+  teams: Team[],
+  absentNames: Set<string>,
+  scores: ScoresMap
+): { teamA: TeamSetup; teamB: TeamSetup; scores: ScoresMap; changed: boolean } {
+  let changed = false;
+  let nextScores = scores;
+
+  const syncSide = (side: TeamSide, setup: TeamSetup): TeamSetup => {
+    const team = teams.find((t) => t.id === setup.teamId);
+    if (!team) return setup;
+
+    let sideChanged = false;
+    const nextSlots: [TeamSetup['slots'][0], TeamSetup['slots'][1]] = [
+      { ...setup.slots[0] },
+      { ...setup.slots[1] },
+    ];
+
+    ([0, 1] as const).forEach((slotIdx) => {
+      const playerName = team.players[slotIdx]?.name.toLowerCase();
+      if (playerName && absentNames.has(playerName) && !nextSlots[slotIdx].isNoShow) {
+        nextSlots[slotIdx] = { ...nextSlots[slotIdx], isNoShow: true };
+        const slotKey = `${side}${slotIdx}` as SlotKey;
+        if (nextScores === scores) {
+          nextScores = { ...scores };
+        }
+        nextScores[slotKey] = Array.from({ length: 9 }, () => null);
+        sideChanged = true;
+        changed = true;
+      }
+    });
+
+    return sideChanged ? { ...setup, slots: nextSlots } : setup;
+  };
+
+  const nextTeamA = syncSide('A', teamA);
+  const nextTeamB = syncSide('B', teamB);
+
+  return {
+    teamA: nextTeamA,
+    teamB: nextTeamB,
+    scores: nextScores,
+    changed,
+  };
+}
+
+export function upsertPlayerStatusRecord(
+  records: PlayerStatusRecord[],
+  nextRecord: PlayerStatusRecord,
+  currentWeek: number | null
+): PlayerStatusRecord[] {
+  const lowerTarget = nextRecord.playerName.trim().toLowerCase();
+  const filtered = records.filter(
+    (r) =>
+      !(
+        r.playerName.trim().toLowerCase() === lowerTarget &&
+        (r.week === nextRecord.week ||
+          (r.week === null && (nextRecord.week === currentWeek || nextRecord.week === null)))
+      )
+  );
+  return [...filtered, nextRecord];
+}
+
+export function buildAbsentNameSet(
+  records: PlayerStatusRecord[],
+  week: number | null
+): Set<string> {
+  const set = new Set<string>();
+  for (const rec of records) {
+    if (
+      rec.status === 'absent' &&
+      (rec.week === null || (week !== null && rec.week === week))
+    ) {
+      set.add(rec.playerName.trim().toLowerCase());
+    }
+  }
+  return set;
 }

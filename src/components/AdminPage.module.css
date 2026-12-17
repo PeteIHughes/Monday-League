@@ -1,0 +1,471 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.headerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--blue-950);
+  letter-spacing: -0.02em;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.weekMeta {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+.secondaryBtn,
+.lockBtn {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--blue-900);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.secondaryBtn:hover:not(:disabled),
+.lockBtn:hover:not(:disabled) {
+  background-color: var(--blue-50);
+}
+
+.secondaryBtn:disabled,
+.lockBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: 20px;
+  }
+}
+
+.cardHeadingRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cardHeading {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--blue-900);
+}
+
+.metaText {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.formsGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 820px) {
+  .formsGrid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+
+.weekForm {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: end;
+}
+
+@media (min-width: 560px) {
+  .weekForm {
+    grid-template-columns: minmax(200px, 320px) auto;
+    justify-content: start;
+    gap: 14px;
+  }
+}
+
+.stackForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nameHcpRow {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 480px) {
+  .nameHcpRow {
+    grid-template-columns: 1fr 120px;
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.select,
+.input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.select {
+  cursor: pointer;
+}
+
+.submitRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.primaryBtn,
+.saveBtn {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+
+.primaryBtn {
+  background-color: var(--blue-800);
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background-color: var(--blue-900);
+}
+
+.saveBtn {
+  background-color: var(--green-700);
+}
+
+.saveBtn:hover:not(:disabled) {
+  background-color: var(--green-800);
+}
+
+.primaryBtn:disabled,
+.saveBtn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+@media (min-width: 560px) {
+  .primaryBtn,
+  .saveBtn {
+    width: auto;
+    min-width: 150px;
+  }
+}
+
+.feedbackOk,
+.feedbackErr,
+.inlineError {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.feedbackOk {
+  background-color: var(--green-100);
+  color: var(--green-800);
+  border: 1px solid var(--green-200);
+}
+
+.feedbackErr,
+.inlineError {
+  background-color: var(--red-100);
+  color: var(--red-600);
+  border: 1px solid #fecaca;
+}
+
+.directoryBlock {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.directoryTitle {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.directoryList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.directoryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(15, 45, 92, 0.08);
+  font-size: 0.88rem;
+  flex-wrap: wrap;
+}
+
+.directoryRow:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.directoryKey {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.directoryValue {
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.subRowActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.deleteRowBtn {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #fecaca;
+  background-color: #fef2f2;
+  color: var(--red-600);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.deleteRowBtn:hover:not(:disabled) {
+  background-color: var(--red-100);
+  border-color: var(--red-600);
+}
+
+.deleteRowBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.weekActionBar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: end;
+}
+
+@media (min-width: 560px) {
+  .weekActionBar {
+    grid-template-columns: minmax(180px, 260px) auto;
+    justify-content: start;
+    gap: 14px;
+  }
+}
+
+.subPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle, #f8fafc);
+}
+
+.subPanelHeading {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--blue-900);
+}
+
+.twoInputsRow {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 420px) {
+  .twoInputsRow {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.editRowBtn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--blue-900);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease;
+}
+
+.editRowBtn:hover:not(:disabled) {
+  background-color: var(--blue-50);
+}
+
+.editRowBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.scheduleHeaderControls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scheduleMetaGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .scheduleMetaGrid {
+    grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(170px, 1.2fr);
+    align-items: end;
+  }
+}
+
+.scheduleAddRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.scheduleWeekField {
+  flex: 1 1 200px;
+  max-width: 280px;
+}
+
+.matchupsList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.matchupRow {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle, #f8fafc);
+  align-items: center;
+}
+
+@media (min-width: 720px) {
+  .matchupRow {
+    grid-template-columns: 88px minmax(0, 1fr) 28px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+}
+
+.matchupLabel {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--blue-900);
+  white-space: nowrap;
+}
+
+.vsLabel {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+

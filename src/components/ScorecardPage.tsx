@@ -4,6 +4,8 @@ import {
   computeHolePlayerMetrics,
   computeMatchSummary,
   computePlayerTotals,
+  getLowestMatchHandicap,
+  getRelativeHandicap,
 } from '../utils/scoring';
 import { SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
 import styles from './ScorecardPage.module.css';
@@ -58,6 +60,7 @@ export function ScorecardPage({
   }
 
   const totalPar = course.pars.reduce((sum, p) => sum + p, 0);
+  const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
   const canExport = areAllNineHolesCompleted(activePlayers, scores);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
   const teamALabel = teamAInfo?.name ?? 'Team A';
@@ -87,7 +90,42 @@ export function ScorecardPage({
               <thead className={styles.thead}>
                 <tr>
                   <th scope="col" className={styles.stickyPlayerHeader}>
-                    Player
+                    <div className={styles.cornerHeader}>
+                      <div className={styles.cornerPlayer}>
+                        <span className={styles.cornerLabel}>Player</span>
+                        <svg
+                          className={styles.cornerArrow}
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M8 2.5V13M8 13L3.75 8.75M8 13L12.25 8.75"
+                            stroke="currentColor"
+                            strokeWidth="2.3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </div>
+                      <div className={styles.cornerHole}>
+                        <span className={styles.cornerLabel}>Hole</span>
+                        <svg
+                          className={styles.cornerArrow}
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M2.5 8H13M13 8L8.75 3.75M13 8L8.75 12.25"
+                            stroke="currentColor"
+                            strokeWidth="2.3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </div>
+                    </div>
                   </th>
                   {course.pars.map((par, i) => (
                     <th key={i} scope="col">
@@ -106,10 +144,11 @@ export function ScorecardPage({
               </thead>
               <tbody>
                 {activePlayers.map((player) => {
+                  const playingHcp = getRelativeHandicap(player.handicap, lowestMatchHcp);
                   const totals = computePlayerTotals(
                     course,
                     scores[player.slotKey],
-                    player.handicap
+                    playingHcp
                   );
                   const isTeamA = player.side === 'A';
 
@@ -147,7 +186,7 @@ export function ScorecardPage({
                           gross,
                           par,
                           course.strokeIndex[holeIdx],
-                          player.handicap
+                          playingHcp
                         );
 
                         return (
@@ -324,7 +363,7 @@ export function ScorecardPage({
       <footer className={styles.footerActions}>
         <div className={styles.footerLeft}>
           <button type="button" className={styles.primaryBtn} onClick={onBackToHoleEntry}>
-            Back to Hole Entry
+            Hole Entry
           </button>
           <button type="button" className={styles.secondaryBtn} onClick={onClearRequest}>
             Clear

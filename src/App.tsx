@@ -1,65 +1,379 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AbsencePage } from './components/AbsencePage';
+import { AdminPage } from './components/AdminPage';
+import { AdminPasswordDialog } from './components/AdminPasswordDialog';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { ExportDialog } from './components/ExportDialog';
 import { HoleEntryPage } from './components/HoleEntryPage';
 import { MatchSetupPage } from './components/MatchSetupPage';
 import { ScorecardPage } from './components/ScorecardPage';
+import { StandingsPage } from './components/StandingsPage';
 import { SummaryPage } from './components/SummaryPage';
 import { TopNav } from './components/TopNav';
 import {
+  addRosterPlayerToSheet,
+  addSubPlayerToSheet,
+  CONFIG_CSV_URL,
   COURSES,
   exportCompletedRounds,
+  loadAdminWeekData,
   loadLeagueData,
-  SUBSFIXED,
-  TMSFIXED,
+  removeSubPlayerFromSheet,
+  saveAdminPlayerScoreToSheet,
+  saveAdminTeamPointsToSheet,
+  saveCurrentWeekToSheet,
+  savePlayerStatusToSheet,
+  saveWeekScheduleToSheet,
+  USE_LIVE_SHEETS,
+  verifyAdminPassword,
 } from './data/leagueData';
 import type {
+  AdminPlayerScoreEntry,
+  AdminTeamPointsEntry,
   PageId,
   PersistedLeagueState,
   Player,
+  PlayerAttendanceStatus,
+  PlayerHandicapEntry,
+  PlayerStatusRecord,
+  ScheduleMatchup,
   SlotKey,
   Team,
   TeamSide,
+  TeamStanding,
+  WeekSchedule,
 } from './types/league';
-import { buildExportRows, resolveTeamActivePlayers } from './utils/scoring';
 import {
+  applyRosterAddition,
+  applySubAddition,
+  applySubRemoval,
+  applyTeamPointsToScoreEntries,
+  applyWeekScheduleUpdate,
+  findScheduledOpponentTeamId,
+  getWeekScheduleEntry,
+  mergeAdminScoreEntry,
+  mergeAdminTeamPointsEntry,
+  reconcileMatchSetupWithRoster,
+  resolveCourseFromSchedule,
+} from './utils/admin';
+import {
+  applyAbsentPlayersToMatchState,
+  areAllPlayersNoShow,
+  buildAbsentNameSet,
+  buildExportPayload,
+  buildNoShowExportPayload,
+  getSubmitterNames,
+  resolveTeamActivePlayers,
+  upsertPlayerStatusRecord,
+} from './utils/scoring';
+import {
+  clearStoredAppCache,
   createDefaultState,
   createDefaultTeamSetup,
   createEmptyHoleScores,
   createEmptyScoresMap,
-  loadPersistedState,
-  savePersistedState,
 } from './utils/storage';
 
 type ConfirmMode = 'all' | 'scores' | null;
+type ExportMode = 'match' | 'noshow';
 
 export default function App() {
-  const [teams, setTeams] = useState<Team[]>(TMSFIXED);
-  const [subs, setSubs] = useState<Player[]>(SUBSFIXED);
-  const [state, setState] = useState<PersistedLeagueState>(() => loadPersistedState());
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [subs, setSubs] = useState<Player[]>([]);
+  const [week, setWeek] = useState<number | null>(null);
+  const [schedule, setSchedule] = useState<WeekSchedule[]>([]);
+  const [standings, setStandings] = useState<TeamStanding[]>([]);
+  const [handicaps, setHandicaps] = useState<PlayerHandicapEntry[]>([]);
+  const [pointsSource, setPointsSource] = useState<'live' | 'unavailable'>('unavailable');
+  const [handicapsSource, setHandicapsSource] = useState<'live' | 'unavailable'>('unavailable');
+  const [isWeekLoading, setIsWeekLoading] = useState<boolean>(
+    USE_LIVE_SHEETS && Boolean(CONFIG_CSV_URL)
+  );
+  const [playerStatuses, setPlayerStatuses] = useState<PlayerStatusRecord[]>([]);
+  const [isSavingStatus, setIsSavingStatus] = useState(false);
+  const [statusSaveFeedback, setStatusSaveFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [state, setState] = useState<PersistedLeagueState>(() => {
+    clearStoredAppCache();
+    return createDefaultState();
+  });
+  const [updatingAttendanceSlots, setUpdatingAttendanceSlots] = useState<Set<string>>(
+    () => new Set()
+  );
   const [confirmMode, setConfirmMode] = useState<ConfirmMode>(null);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportMode, setExportMode] = useState<ExportMode>('match');
+  const [submittedBy, setSubmittedBy] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
 
-  // Load live Google Sheets data if configured; smoothly keep mock fallback otherwise
-  useEffect(() => {
-    let active = true;
-    loadLeagueData().then((loaded) => {
-      if (!active) return;
-      setTeams(loaded.teams);
-      setSubs(loaded.subs);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
+  const [adminAuthOpen, setAdminAuthOpen] = useState(false);
+  const [isVerifyingAdmin, setIsVerifyingAdmin] = useState(false);
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
+  const [isSavingWeek, setIsSavingWeek] = useState(false);
+  const [isSavingPlayer, setIsSavingPlayer] = useState(false);
+  const [isSavingSub, setIsSavingSub] = useState(false);
+  const [isDeletingSub, setIsDeletingSub] = useState(false);
+  const [adminWeekScores, setAdminWeekScores] = useState<AdminPlayerScoreEntry[]>([]);
+  const [adminWeekTeamPoints, setAdminWeekTeamPoints] = useState<AdminTeamPointsEntry[]>([]);
+  const [isLoadingWeekData, setIsLoadingWeekData] = useState(false);
+  const [isSavingScore, setIsSavingScore] = useState(false);
+  const [isSavingTeamPoints, setIsSavingTeamPoints] = useState(false);
+  const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
-  // Persist every state change to localStorage
+  const refreshSeqRef = useRef(0);
+  const playerStatusesRef = useRef<PlayerStatusRecord[]>([]);
+  const recentSavesRef = useRef<
+    Map<string, { record: PlayerStatusRecord; expiresAt: number }>
+  >(new Map());
+  const recentAdminWeekRef = useRef<{ week: number; expiresAt: number } | null>(null);
+  const recentRosterMutationsRef = useRef<
+    Array<{
+      teamId: string;
+      teamName: string;
+      playerName: string;
+      handicap: number;
+      removePlayerNames: string[];
+      expiresAt: number;
+    }>
+  >([]);
+  const recentSubMutationsRef = useRef<
+    Array<
+      | {
+          type: 'add';
+          playerName: string;
+          handicap: number;
+          expiresAt: number;
+        }
+      | {
+          type: 'remove';
+          playerName: string;
+          expiresAt: number;
+        }
+    >
+  >([]);
+  const autoCourseWeekRef = useRef<number | null>(null);
+  const recentScheduleMutationsRef = useRef<
+    Array<{
+      week: number;
+      date: string;
+      course: string;
+      matchups: ScheduleMatchup[];
+      expiresAt: number;
+    }>
+  >([]);
+
+  const refreshLeagueData = useCallback(
+    async (options?: { preserveRecentSaves?: boolean }) => {
+      const seq = ++refreshSeqRef.current;
+      const preserveRecent = Boolean(options?.preserveRecentSaves);
+      const now = Date.now();
+      if (!preserveRecent) {
+        recentSavesRef.current.clear();
+        recentAdminWeekRef.current = null;
+        recentRosterMutationsRef.current = [];
+        recentSubMutationsRef.current = [];
+        recentScheduleMutationsRef.current = [];
+      } else {
+        for (const [k, v] of recentSavesRef.current.entries()) {
+          if (v.expiresAt <= now) {
+            recentSavesRef.current.delete(k);
+          }
+        }
+        if (recentAdminWeekRef.current && recentAdminWeekRef.current.expiresAt <= now) {
+          recentAdminWeekRef.current = null;
+        }
+        recentRosterMutationsRef.current = recentRosterMutationsRef.current.filter(
+          (item) => item.expiresAt > now
+        );
+        recentSubMutationsRef.current = recentSubMutationsRef.current.filter(
+          (item) => item.expiresAt > now
+        );
+        recentScheduleMutationsRef.current = recentScheduleMutationsRef.current.filter(
+          (item) => item.expiresAt > now
+        );
+      }
+
+      if (USE_LIVE_SHEETS && CONFIG_CSV_URL) {
+        setIsWeekLoading(true);
+      }
+      try {
+        const loaded = await loadLeagueData();
+        if (seq !== refreshSeqRef.current) return;
+
+        let nextTeams = loaded.teams;
+        if (preserveRecent && recentRosterMutationsRef.current.length > 0) {
+          for (const mutation of recentRosterMutationsRef.current) {
+            nextTeams = applyRosterAddition(
+              nextTeams,
+              mutation.teamId,
+              mutation.teamName,
+              mutation.playerName,
+              mutation.handicap,
+              mutation.removePlayerNames
+            );
+          }
+        }
+
+        let nextSubs = loaded.subs;
+        if (preserveRecent && recentSubMutationsRef.current.length > 0) {
+          for (const mutation of recentSubMutationsRef.current) {
+            if (mutation.type === 'add') {
+              nextSubs = applySubAddition(
+                nextSubs,
+                mutation.playerName,
+                mutation.handicap
+              );
+            } else {
+              nextSubs = applySubRemoval(nextSubs, mutation.playerName);
+            }
+          }
+        }
+
+        let nextSchedule = loaded.schedule;
+        if (preserveRecent && recentScheduleMutationsRef.current.length > 0) {
+          for (const mutation of recentScheduleMutationsRef.current) {
+            nextSchedule = applyWeekScheduleUpdate(
+              nextSchedule,
+              mutation.week,
+              mutation.matchups,
+              mutation.date,
+              mutation.course
+            );
+          }
+        }
+
+        const effectiveWeek =
+          preserveRecent && recentAdminWeekRef.current
+            ? recentAdminWeekRef.current.week
+            : loaded.week;
+
+        setTeams(nextTeams);
+        setSubs(nextSubs);
+        setSchedule(nextSchedule);
+        setStandings(loaded.standings);
+        setHandicaps(loaded.handicaps);
+        setPointsSource(loaded.pointsSource);
+        setHandicapsSource(loaded.handicapsSource);
+        setWeek((prev) => (effectiveWeek !== null ? effectiveWeek : prev));
+
+        let nextStatuses: PlayerStatusRecord[];
+        if (loaded.statusSource === 'live') {
+          nextStatuses = loaded.playerStatuses;
+          if (preserveRecent && recentSavesRef.current.size > 0) {
+            const byKey = new Map<string, PlayerStatusRecord>();
+            for (const rec of loaded.playerStatuses) {
+              const wkKey = rec.week !== null ? String(rec.week) : 'current';
+              byKey.set(`${wkKey}::${rec.playerName.toLowerCase()}`, rec);
+            }
+            for (const [saveKey, { record }] of recentSavesRef.current.entries()) {
+              byKey.set(saveKey, record);
+              if (record.week !== null && record.week === effectiveWeek) {
+                byKey.delete(`current::${record.playerName.toLowerCase()}`);
+              }
+            }
+            nextStatuses = Array.from(byKey.values());
+          }
+          playerStatusesRef.current = nextStatuses;
+          setPlayerStatuses(nextStatuses);
+        } else {
+          nextStatuses = playerStatusesRef.current;
+          if (preserveRecent && recentSavesRef.current.size > 0) {
+            for (const { record } of recentSavesRef.current.values()) {
+              nextStatuses = upsertPlayerStatusRecord(nextStatuses, record, effectiveWeek);
+            }
+            playerStatusesRef.current = nextStatuses;
+            setPlayerStatuses(nextStatuses);
+          }
+        }
+
+        const effectiveAbsentSet = buildAbsentNameSet(nextStatuses, effectiveWeek);
+        const scheduledEntry = getWeekScheduleEntry(nextSchedule, effectiveWeek);
+        const scheduledCourse = scheduledEntry
+          ? resolveCourseFromSchedule(scheduledEntry.course, COURSES)
+          : null;
+
+        setState((prev) => {
+          const reconciled = reconcileMatchSetupWithRoster(
+            prev.teamA,
+            prev.teamB,
+            nextTeams,
+            nextSubs,
+            prev.scores
+          );
+          let nextTeamA = reconciled.teamA;
+          let nextTeamB = reconciled.teamB;
+          let nextScores = reconciled.scores;
+          let changed = reconciled.changed;
+
+          if (effectiveAbsentSet.size > 0) {
+            const synced = applyAbsentPlayersToMatchState(
+              nextTeamA,
+              nextTeamB,
+              nextTeams,
+              effectiveAbsentSet,
+              nextScores
+            );
+            if (synced.changed) {
+              nextTeamA = synced.teamA;
+              nextTeamB = synced.teamB;
+              nextScores = synced.scores;
+              changed = true;
+            }
+          }
+
+          let nextCourseId = prev.courseId;
+          if (scheduledCourse && effectiveWeek !== null) {
+            const hasEnteredScores = Object.values(nextScores).some((arr) =>
+              arr.some((v) => v !== null)
+            );
+            if (
+              !prev.courseId ||
+              (autoCourseWeekRef.current !== effectiveWeek && !hasEnteredScores)
+            ) {
+              if (nextCourseId !== scheduledCourse.id) {
+                nextCourseId = scheduledCourse.id;
+                changed = true;
+              }
+              autoCourseWeekRef.current = effectiveWeek;
+            }
+          }
+
+          if (!changed) return prev;
+          return {
+            ...prev,
+            courseId: nextCourseId,
+            teamA: nextTeamA,
+            teamB: nextTeamB,
+            scores: nextScores,
+          };
+        });
+      } finally {
+        if (seq === refreshSeqRef.current) {
+          setIsWeekLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Load live Google Sheets data on every new visit
   useEffect(() => {
-    savePersistedState(state);
-  }, [state]);
+    void refreshLeagueData();
+    return () => {
+      refreshSeqRef.current += 1;
+    };
+  }, [refreshLeagueData]);
 
   const selectedCourse = useMemo(
     () => COURSES.find((c) => c.id === state.courseId) ?? null,
@@ -91,17 +405,477 @@ export default function App() {
     [teamAPlayers, teamBPlayers]
   );
 
+  const submitterNames = useMemo(
+    () => getSubmitterNames(teams, subs),
+    [teams, subs]
+  );
+
+  const allPlayersNoShow = useMemo(
+    () => areAllPlayersNoShow(state.teamA, state.teamB, teams),
+    [state.teamA, state.teamB, teams]
+  );
+
+  const statusesForCurrentWeek = useMemo(
+    () =>
+      playerStatuses.filter(
+        (s) => s.week === null || (week !== null && s.week === week)
+      ),
+    [playerStatuses, week]
+  );
+
+  const absentNames = useMemo(
+    () => buildAbsentNameSet(playerStatuses, week),
+    [playerStatuses, week]
+  );
+
+  const handleSavePlayerStatus = async (
+    targetWeek: number,
+    playerName: string,
+    role: 'player' | 'sub',
+    teamName: string,
+    status: PlayerAttendanceStatus
+  ): Promise<boolean> => {
+    setIsSavingStatus(true);
+    setStatusSaveFeedback(null);
+    const updatedAt = new Date().toISOString();
+    try {
+      const result = await savePlayerStatusToSheet({
+        action: 'setPlayerStatus',
+        week: targetWeek,
+        playerName,
+        role,
+        teamName,
+        status,
+        updatedAt,
+      });
+      if (result.ok) {
+        const lowerTarget = playerName.trim().toLowerCase();
+        const newRecord: PlayerStatusRecord = {
+          week: targetWeek,
+          playerName,
+          role,
+          teamName,
+          status,
+          updatedAt,
+        };
+        recentSavesRef.current.set(`${targetWeek}::${lowerTarget}`, {
+          record: newRecord,
+          expiresAt: Date.now() + 90_000,
+        });
+
+        const nextStatuses = upsertPlayerStatusRecord(
+          playerStatusesRef.current,
+          newRecord,
+          week
+        );
+        playerStatusesRef.current = nextStatuses;
+        setPlayerStatuses(nextStatuses);
+
+        if (week !== null && targetWeek === week) {
+          setState((prev) => {
+            if (status === 'absent') {
+              const synced = applyAbsentPlayersToMatchState(
+                prev.teamA,
+                prev.teamB,
+                teams,
+                new Set([lowerTarget]),
+                prev.scores
+              );
+              if (!synced.changed) return prev;
+              return {
+                ...prev,
+                teamA: synced.teamA,
+                teamB: synced.teamB,
+                scores: synced.scores,
+              };
+            }
+
+            // When marked back to Playing, uncheck No-Show on matching slots that have no substitute
+            let nextScores = prev.scores;
+            let changed = false;
+            const clearSide = (side: TeamSide, setup: typeof prev.teamA) => {
+              const team = teams.find((t) => t.id === setup.teamId);
+              if (!team) return setup;
+              const nextSlots: [typeof setup.slots[0], typeof setup.slots[1]] = [
+                { ...setup.slots[0] },
+                { ...setup.slots[1] },
+              ];
+              let sideChanged = false;
+              ([0, 1] as const).forEach((slotIdx) => {
+                if (
+                  team.players[slotIdx]?.name.toLowerCase() === lowerTarget &&
+                  nextSlots[slotIdx].isNoShow &&
+                  !nextSlots[slotIdx].subName
+                ) {
+                  nextSlots[slotIdx] = { isNoShow: false, subName: null };
+                  const slotKey = `${side}${slotIdx}` as SlotKey;
+                  if (nextScores === prev.scores) nextScores = { ...prev.scores };
+                  nextScores[slotKey] = createEmptyHoleScores();
+                  sideChanged = true;
+                  changed = true;
+                }
+              });
+              return sideChanged ? { ...setup, slots: nextSlots } : setup;
+            };
+
+            const nextTeamA = clearSide('A', prev.teamA);
+            const nextTeamB = clearSide('B', prev.teamB);
+            return changed
+              ? { ...prev, teamA: nextTeamA, teamB: nextTeamB, scores: nextScores }
+              : prev;
+          });
+        }
+
+        setStatusSaveFeedback({ ok: result.ok, message: result.message });
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      } else {
+        setStatusSaveFeedback({ ok: result.ok, message: result.message });
+        return false;
+      }
+    } finally {
+      setIsSavingStatus(false);
+    }
+  };
+
   const handleNavigate = (page: PageId) => {
     setExportStatus(null);
+    if (page !== 'absence') {
+      setStatusSaveFeedback(null);
+    }
+    if (page !== 'admin') {
+      setAdminFeedback(null);
+      setIsAdminUnlocked(false);
+      setAdminWeekScores([]);
+      setAdminWeekTeamPoints([]);
+    }
+    if (page === 'admin') {
+      if (state.page === 'admin' && isAdminUnlocked) {
+        return;
+      }
+      setIsAdminUnlocked(false);
+      setAdminAuthError(null);
+      setAdminAuthOpen(true);
+      return;
+    }
     setState((prev) => ({ ...prev, page }));
   };
 
-  const handleWeekChange = (week: number | null) => {
-    setState((prev) => ({ ...prev, week }));
+  const handleAdminAuthSubmit = async (password: string) => {
+    setIsVerifyingAdmin(true);
+    setAdminAuthError(null);
+    try {
+      const result = await verifyAdminPassword(password);
+      if (result.ok) {
+        setIsAdminUnlocked(true);
+        setAdminAuthOpen(false);
+        setAdminFeedback(null);
+        setState((prev) => ({ ...prev, page: 'admin' }));
+      } else {
+        setAdminAuthError(result.message || 'Incorrect admin password.');
+      }
+    } finally {
+      setIsVerifyingAdmin(false);
+    }
+  };
+
+  const handleLockAdmin = () => {
+    setIsAdminUnlocked(false);
+    setAdminFeedback(null);
+    setAdminWeekScores([]);
+    setAdminWeekTeamPoints([]);
+    setState((prev) => ({
+      ...prev,
+      page: prev.page === 'admin' ? 'match' : prev.page,
+    }));
+  };
+
+  const handleAdminUpdateWeek = async (nextWeek: number): Promise<boolean> => {
+    setIsSavingWeek(true);
+    setAdminFeedback(null);
+    try {
+      const result = await saveCurrentWeekToSheet(nextWeek);
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        recentAdminWeekRef.current = {
+          week: nextWeek,
+          expiresAt: Date.now() + 90_000,
+        };
+        setWeek(nextWeek);
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingWeek(false);
+    }
+  };
+
+  const handleAdminAddPlayer = async (
+    teamId: string,
+    teamName: string,
+    playerName: string,
+    handicap: number,
+    removePlayerNames: string[] = []
+  ): Promise<boolean> => {
+    setIsSavingPlayer(true);
+    setAdminFeedback(null);
+    try {
+      const result = await addRosterPlayerToSheet({
+        teamId,
+        teamName,
+        playerName,
+        handicap,
+        ...(removePlayerNames.length > 0 ? { removePlayerNames } : {}),
+      });
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        recentRosterMutationsRef.current.push({
+          teamId,
+          teamName,
+          playerName,
+          handicap,
+          removePlayerNames,
+          expiresAt: Date.now() + 90_000,
+        });
+        setTeams((prev) =>
+          applyRosterAddition(
+            prev,
+            teamId,
+            teamName,
+            playerName,
+            handicap,
+            removePlayerNames
+          )
+        );
+        // Reset match selections & scores so the rest of the app refreshes cleanly with the new roster
+        setState((prev) => ({
+          ...createDefaultState(),
+          page: prev.page,
+        }));
+        setExportStatus(null);
+        setStatusSaveFeedback(null);
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingPlayer(false);
+    }
+  };
+
+  const handleAdminAddSub = async (
+    playerName: string,
+    handicap: number
+  ): Promise<boolean> => {
+    setIsSavingSub(true);
+    setAdminFeedback(null);
+    try {
+      const result = await addSubPlayerToSheet({
+        playerName,
+        handicap,
+      });
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        recentSubMutationsRef.current.push({
+          type: 'add',
+          playerName,
+          handicap,
+          expiresAt: Date.now() + 90_000,
+        });
+        setSubs((prev) => applySubAddition(prev, playerName, handicap));
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingSub(false);
+    }
+  };
+
+  const handleAdminDeleteSub = async (playerName: string): Promise<boolean> => {
+    setIsDeletingSub(true);
+    setAdminFeedback(null);
+    try {
+      const result = await removeSubPlayerFromSheet(playerName);
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        recentSubMutationsRef.current.push({
+          type: 'remove',
+          playerName,
+          expiresAt: Date.now() + 90_000,
+        });
+        setSubs((prev) => applySubRemoval(prev, playerName));
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsDeletingSub(false);
+    }
+  };
+
+  const handleAdminLoadWeekData = async (targetWeek: number): Promise<boolean> => {
+    setIsLoadingWeekData(true);
+    setAdminFeedback(null);
+    try {
+      const result = await loadAdminWeekData(targetWeek);
+      if (!result.ok) {
+        setAdminFeedback({
+          ok: false,
+          message: result.message || `Failed to load Week ${targetWeek} data.`,
+        });
+        return false;
+      }
+      setAdminWeekScores((prev) => {
+        let next = prev.filter((item) => item.week !== targetWeek);
+        for (const entry of result.playerScores) {
+          next = mergeAdminScoreEntry(next, entry);
+        }
+        return next;
+      });
+      setAdminWeekTeamPoints((prev) => {
+        let next = prev.filter((item) => item.week !== targetWeek);
+        for (const entry of result.teamPoints) {
+          next = mergeAdminTeamPointsEntry(next, entry);
+        }
+        return next;
+      });
+      setAdminFeedback({
+        ok: true,
+        message: `Loaded Week ${targetWeek}: ${result.playerScores.length} player score${result.playerScores.length === 1 ? '' : 's'} and ${result.teamPoints.length} team point record${result.teamPoints.length === 1 ? '' : 's'}.`,
+      });
+      return true;
+    } finally {
+      setIsLoadingWeekData(false);
+    }
+  };
+
+  const handleAdminSavePlayerScore = async (
+    targetWeek: number,
+    teamId: string,
+    teamName: string,
+    playerName: string,
+    adjGrossTotal: number
+  ): Promise<boolean> => {
+    setIsSavingScore(true);
+    setAdminFeedback(null);
+    try {
+      const result = await saveAdminPlayerScoreToSheet({
+        week: targetWeek,
+        teamId,
+        teamName,
+        playerName,
+        adjGrossTotal,
+      });
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        setAdminWeekScores((prev) =>
+          mergeAdminScoreEntry(prev, {
+            week: targetWeek,
+            teamName,
+            playerName,
+            adjGrossTotal,
+            totalPoints: null,
+            teamPoints: null,
+          })
+        );
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingScore(false);
+    }
+  };
+
+  const handleAdminSaveTeamPoints = async (
+    targetWeek: number,
+    teamId: string,
+    teamName: string,
+    teamPoints: number,
+    totalPoints: number
+  ): Promise<boolean> => {
+    setIsSavingTeamPoints(true);
+    setAdminFeedback(null);
+    try {
+      const result = await saveAdminTeamPointsToSheet({
+        week: targetWeek,
+        teamId,
+        teamName,
+        teamPoints,
+        totalPoints,
+      });
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        setAdminWeekTeamPoints((prev) =>
+          mergeAdminTeamPointsEntry(prev, {
+            week: targetWeek,
+            teamName,
+            teamPoints,
+            totalPoints,
+          })
+        );
+        setAdminWeekScores((prev) =>
+          applyTeamPointsToScoreEntries(
+            prev,
+            targetWeek,
+            teamName,
+            teamPoints,
+            totalPoints
+          )
+        );
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingTeamPoints(false);
+    }
+  };
+
+  const handleAdminSaveWeekSchedule = async (
+    targetWeek: number,
+    matchups: ScheduleMatchup[],
+    options: { date: string; course: string }
+  ): Promise<boolean> => {
+    setIsSavingSchedule(true);
+    setAdminFeedback(null);
+    try {
+      const result = await saveWeekScheduleToSheet(targetWeek, matchups, options);
+      setAdminFeedback({ ok: result.ok, message: result.message });
+      if (result.ok) {
+        recentScheduleMutationsRef.current.push({
+          week: targetWeek,
+          date: options.date,
+          course: options.course,
+          matchups,
+          expiresAt: Date.now() + 90_000,
+        });
+        setSchedule((prev) =>
+          applyWeekScheduleUpdate(
+            prev,
+            targetWeek,
+            matchups,
+            options.date,
+            options.course
+          )
+        );
+        if (targetWeek === week) {
+          autoCourseWeekRef.current = null;
+        }
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingSchedule(false);
+    }
   };
 
   // Course Change: wipe all entered hole scores and reset active hole to Hole 1 (index 0)
   const handleCourseChange = (courseId: string) => {
+    autoCourseWeekRef.current = week;
     setState((prev) => ({
       ...prev,
       courseId,
@@ -110,59 +884,106 @@ export default function App() {
     }));
   };
 
-  // Team Change: wipe all hole scores for both player slots on the changed team
+  const buildInitialTeamSetup = (pickedTeamId: string) => {
+    const pickedTeam = teams.find((t) => t.id === pickedTeamId) ?? null;
+    const setup = createDefaultTeamSetup(pickedTeamId);
+    if (pickedTeam) {
+      setup.slots[0].isNoShow = pickedTeam.players[0]
+        ? absentNames.has(pickedTeam.players[0].name.toLowerCase())
+        : true;
+      setup.slots[1].isNoShow = pickedTeam.players[1]
+        ? absentNames.has(pickedTeam.players[1].name.toLowerCase())
+        : true;
+    }
+    return setup;
+  };
+
+  // Team Change: wipe all hole scores for both player slots on the changed team,
+  // pre-check No-Show if a player is marked absent for the current week,
+  // and when Team A is picked, automatically copy the scheduled opponent into Team B.
   const handleTeamChange = (side: TeamSide, teamId: string) => {
-    setState((prev) => {
-      if (side === 'A') {
+    const initialSetup = buildInitialTeamSetup(teamId);
+
+    if (side === 'A') {
+      const scheduledOpponentId = teamId
+        ? findScheduledOpponentTeamId(schedule, week, teamId, teams)
+        : null;
+      const opponentSetup = scheduledOpponentId
+        ? buildInitialTeamSetup(scheduledOpponentId)
+        : null;
+
+      setState((prev) => {
+        if (opponentSetup) {
+          return {
+            ...prev,
+            teamA: initialSetup,
+            teamB: opponentSetup,
+            scores: {
+              ...prev.scores,
+              A0: createEmptyHoleScores(),
+              A1: createEmptyHoleScores(),
+              B0: createEmptyHoleScores(),
+              B1: createEmptyHoleScores(),
+            },
+          };
+        }
         if (teamId && teamId === prev.teamB.teamId) return prev;
         return {
           ...prev,
-          teamA: createDefaultTeamSetup(teamId),
+          teamA: initialSetup,
           scores: {
             ...prev.scores,
             A0: createEmptyHoleScores(),
             A1: createEmptyHoleScores(),
           },
         };
-      } else {
-        if (teamId && teamId === prev.teamA.teamId) return prev;
-        return {
-          ...prev,
-          teamB: createDefaultTeamSetup(teamId),
-          scores: {
-            ...prev.scores,
-            B0: createEmptyHoleScores(),
-            B1: createEmptyHoleScores(),
-          },
-        };
-      }
+      });
+      return;
+    }
+
+    setState((prev) => {
+      if (teamId && teamId === prev.teamA.teamId) return prev;
+      return {
+        ...prev,
+        teamB: initialSetup,
+        scores: {
+          ...prev.scores,
+          B0: createEmptyHoleScores(),
+          B1: createEmptyHoleScores(),
+        },
+      };
     });
   };
 
-  // Individual Player/Sub Attendance Change: wipe hole scores ONLY for that slot
-  const handleSlotAttendanceChange = (
+  // Individual Player/Sub Attendance Change: wipe hole scores ONLY for that slot.
+  // When unchecking No-Show, also remove any active absent status for that player and refresh the app.
+  const handleSlotAttendanceChange = async (
     side: TeamSide,
     slotIndex: 0 | 1,
     isNoShow: boolean
   ) => {
     const slotKey = `${side}${slotIndex}` as SlotKey;
+    const selectedTeamId = side === 'A' ? state.teamA.teamId : state.teamB.teamId;
+    const targetTeam = teams.find((t) => t.id === selectedTeamId) ?? null;
+    const regularPlayer = targetTeam?.players[slotIndex] ?? null;
+
     setState((prev) => {
-      const targetTeam = side === 'A' ? prev.teamA : prev.teamB;
+      const targetSide = side === 'A' ? prev.teamA : prev.teamB;
       const updatedSlots: [
         { isNoShow: boolean; subName: string | null },
         { isNoShow: boolean; subName: string | null },
       ] = [
-        { ...targetTeam.slots[0] },
-        { ...targetTeam.slots[1] },
+        { ...targetSide.slots[0] },
+        { ...targetSide.slots[1] },
       ];
       updatedSlots[slotIndex] = {
         isNoShow,
-        subName: isNoShow ? targetTeam.slots[slotIndex].subName : null,
+        subName: isNoShow ? targetSide.slots[slotIndex].subName : null,
       };
       return {
         ...prev,
         [side === 'A' ? 'teamA' : 'teamB']: {
-          ...targetTeam,
+          ...targetSide,
           slots: updatedSlots,
         },
         scores: {
@@ -171,6 +992,69 @@ export default function App() {
         },
       };
     });
+
+    if (isNoShow) {
+      return;
+    }
+
+    setUpdatingAttendanceSlots((prev) => {
+      const next = new Set(prev);
+      next.add(slotKey);
+      return next;
+    });
+
+    try {
+      const lowerName = regularPlayer?.name.trim().toLowerCase() ?? '';
+      const wasAbsent = Boolean(lowerName && absentNames.has(lowerName));
+
+      if (regularPlayer && targetTeam && wasAbsent) {
+        const updatedAt = new Date().toISOString();
+        const wkKey = week !== null ? String(week) : 'current';
+        const saveKey = `${wkKey}::${lowerName}`;
+        const newRecord: PlayerStatusRecord = {
+          week,
+          playerName: regularPlayer.name,
+          role: 'player',
+          teamName: targetTeam.name,
+          status: 'present',
+          updatedAt,
+        };
+
+        recentSavesRef.current.set(saveKey, {
+          record: newRecord,
+          expiresAt: Date.now() + 90_000,
+        });
+        const nextStatuses = upsertPlayerStatusRecord(
+          playerStatusesRef.current,
+          newRecord,
+          week
+        );
+        playerStatusesRef.current = nextStatuses;
+        setPlayerStatuses(nextStatuses);
+
+        const result = await savePlayerStatusToSheet({
+          action: 'setPlayerStatus',
+          week,
+          playerName: regularPlayer.name,
+          role: 'player',
+          teamName: targetTeam.name,
+          status: 'present',
+          updatedAt,
+        });
+        if (!result.ok) {
+          recentSavesRef.current.delete(saveKey);
+          setExportStatus({ ok: false, message: result.message });
+        }
+      }
+
+      await refreshLeagueData({ preserveRecentSaves: true });
+    } finally {
+      setUpdatingAttendanceSlots((prev) => {
+        const next = new Set(prev);
+        next.delete(slotKey);
+        return next;
+      });
+    }
   };
 
   // Individual Sub Change: wipe hole scores ONLY for that slot
@@ -227,8 +1111,10 @@ export default function App() {
 
   const handleConfirmClear = () => {
     if (confirmMode === 'all') {
+      autoCourseWeekRef.current = null;
       const fresh = createDefaultState();
       setState(fresh);
+      void refreshLeagueData();
     } else if (confirmMode === 'scores') {
       setState((prev) => ({
         ...prev,
@@ -240,19 +1126,58 @@ export default function App() {
     setConfirmMode(null);
   };
 
-  const handleExport = async () => {
+  const handleOpenExportDialog = () => {
     if (!selectedCourse) return;
+    setExportStatus(null);
+    setExportMode('match');
+    setSubmittedBy('');
+    setExportDialogOpen(true);
+  };
+
+  const handleOpenNoShowExportDialog = () => {
+    if (!allPlayersNoShow || !teamAInfo || !teamBInfo) return;
+    setExportStatus(null);
+    setExportMode('noshow');
+    setSubmittedBy('');
+    setExportDialogOpen(true);
+  };
+
+  const handleConfirmExport = async () => {
+    if (!submittedBy) return;
+    if (exportMode === 'noshow') {
+      if (!teamAInfo || !teamBInfo) return;
+    } else if (!selectedCourse) {
+      return;
+    }
+
     setIsExporting(true);
     setExportStatus(null);
     try {
-      const rows = buildExportRows(
-        state.week ?? 1,
-        selectedCourse,
-        activePlayers,
-        state.scores
-      );
-      const result = await exportCompletedRounds(rows);
+      const payload =
+        exportMode === 'noshow' && teamAInfo && teamBInfo
+          ? buildNoShowExportPayload(
+              week,
+              selectedCourse,
+              teamAInfo,
+              teamBInfo,
+              submittedBy
+            )
+          : buildExportPayload(
+              week,
+              selectedCourse!,
+              teamAPlayers,
+              teamBPlayers,
+              state.scores,
+              submittedBy,
+              teamAInfo?.name,
+              teamBInfo?.name
+            );
+      const result = await exportCompletedRounds(payload);
       setExportStatus({ ok: result.ok, message: result.message });
+      setExportDialogOpen(false);
+      if (result.ok) {
+        await refreshLeagueData({ preserveRecentSaves: true });
+      }
     } finally {
       setIsExporting(false);
     }
@@ -284,20 +1209,45 @@ export default function App() {
 
         {state.page === 'match' && (
           <MatchSetupPage
-            week={state.week}
+            week={week}
+            scheduledDate={getWeekScheduleEntry(schedule, week)?.date ?? null}
+            isWeekLoading={isWeekLoading}
             courses={COURSES}
             selectedCourse={selectedCourse}
             teams={teams}
             subs={subs}
+            absentNames={absentNames}
             teamA={state.teamA}
             teamB={state.teamB}
-            onWeekChange={handleWeekChange}
+            updatingSlots={updatingAttendanceSlots}
+            showNoShowExport={allPlayersNoShow}
+            isExporting={isExporting}
             onCourseChange={handleCourseChange}
             onTeamChange={handleTeamChange}
             onSlotAttendanceChange={handleSlotAttendanceChange}
             onSlotSubChange={handleSlotSubChange}
             onClearRequest={() => setConfirmMode('all')}
-            onEnterScores={() => handleNavigate('hole')}
+            onEnterScores={() => handleNavigate('card')}
+            onExportNoShow={handleOpenNoShowExportDialog}
+          />
+        )}
+
+        {state.page === 'card' && (
+          <ScorecardPage
+            week={week}
+            course={selectedCourse}
+            teamAInfo={teamAInfo}
+            teamBInfo={teamBInfo}
+            teamAPlayers={teamAPlayers}
+            teamBPlayers={teamBPlayers}
+            activePlayers={activePlayers}
+            scores={state.scores}
+            onScoreChange={handleScoreChange}
+            onGoSetup={() => handleNavigate('match')}
+            onBackToHoleEntry={() => handleNavigate('hole')}
+            onClearRequest={() => setConfirmMode('scores')}
+            onExport={handleOpenExportDialog}
+            isExporting={isExporting}
           />
         )}
 
@@ -317,33 +1267,14 @@ export default function App() {
             onClearRequest={() => setConfirmMode('scores')}
             onGoSetup={() => handleNavigate('match')}
             onGoScorecard={() => handleNavigate('card')}
-            onExport={handleExport}
-            isExporting={isExporting}
-          />
-        )}
-
-        {state.page === 'card' && (
-          <ScorecardPage
-            week={state.week}
-            course={selectedCourse}
-            teamAInfo={teamAInfo}
-            teamBInfo={teamBInfo}
-            teamAPlayers={teamAPlayers}
-            teamBPlayers={teamBPlayers}
-            activePlayers={activePlayers}
-            scores={state.scores}
-            onScoreChange={handleScoreChange}
-            onGoSetup={() => handleNavigate('match')}
-            onBackToHoleEntry={() => handleNavigate('hole')}
-            onClearRequest={() => setConfirmMode('scores')}
-            onExport={handleExport}
+            onExport={handleOpenExportDialog}
             isExporting={isExporting}
           />
         )}
 
         {state.page === 'summary' && (
           <SummaryPage
-            week={state.week}
+            week={week}
             course={selectedCourse}
             teamAInfo={teamAInfo}
             teamBInfo={teamBInfo}
@@ -354,19 +1285,110 @@ export default function App() {
             onGoSetup={() => handleNavigate('match')}
           />
         )}
+
+        {state.page === 'standings' && (
+          <StandingsPage
+            week={week}
+            isLoading={isWeekLoading}
+            teams={teams}
+            subs={subs}
+            standings={standings}
+            handicaps={handicaps}
+            pointsSource={pointsSource}
+            handicapsSource={handicapsSource}
+            onRefresh={() => void refreshLeagueData({ preserveRecentSaves: false })}
+          />
+        )}
+
+        {state.page === 'absence' && (
+          <AbsencePage
+            week={week}
+            isLoading={isWeekLoading}
+            teams={teams}
+            subs={subs}
+            allStatuses={playerStatuses}
+            isSaving={isSavingStatus}
+            saveFeedback={statusSaveFeedback}
+            onSaveStatus={handleSavePlayerStatus}
+            onRefresh={() => void refreshLeagueData({ preserveRecentSaves: false })}
+          />
+        )}
+
+        {state.page === 'admin' && isAdminUnlocked && (
+          <AdminPage
+            week={week}
+            isLoading={isWeekLoading}
+            courses={COURSES}
+            teams={teams}
+            subs={subs}
+            schedule={schedule}
+            adminScores={adminWeekScores}
+            adminTeamPoints={adminWeekTeamPoints}
+            isSavingWeek={isSavingWeek}
+            isSavingPlayer={isSavingPlayer}
+            isSavingSub={isSavingSub}
+            isDeletingSub={isDeletingSub}
+            isLoadingWeekData={isLoadingWeekData}
+            isSavingScore={isSavingScore}
+            isSavingTeamPoints={isSavingTeamPoints}
+            isSavingSchedule={isSavingSchedule}
+            feedback={adminFeedback}
+            onUpdateWeek={handleAdminUpdateWeek}
+            onAddPlayer={handleAdminAddPlayer}
+            onAddSub={handleAdminAddSub}
+            onDeleteSub={handleAdminDeleteSub}
+            onLoadWeekData={handleAdminLoadWeekData}
+            onSavePlayerScore={handleAdminSavePlayerScore}
+            onSaveTeamPoints={handleAdminSaveTeamPoints}
+            onSaveWeekSchedule={handleAdminSaveWeekSchedule}
+            onRefresh={() => void refreshLeagueData({ preserveRecentSaves: false })}
+            onLockAdmin={handleLockAdmin}
+          />
+        )}
       </main>
+
+      <AdminPasswordDialog
+        open={adminAuthOpen}
+        isVerifying={isVerifyingAdmin}
+        errorMessage={adminAuthError}
+        onSubmit={handleAdminAuthSubmit}
+        onCancel={() => {
+          if (!isVerifyingAdmin) {
+            setAdminAuthOpen(false);
+            setAdminAuthError(null);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={confirmMode !== null}
         title={confirmMode === 'all' ? 'Reset Match Setup?' : 'Clear Entered Scores?'}
         message={
           confirmMode === 'all'
-            ? 'This will reset Week, Course, Team selections, attendance, and all entered scores.'
+            ? 'This will reset course, team selections and all entered scores.'
             : 'This will wipe all entered hole scores across all 9 holes and reset the active hole to Hole 1.'
         }
         confirmLabel={confirmMode === 'all' ? 'Reset All' : 'Clear Scores'}
         onConfirm={handleConfirmClear}
         onCancel={() => setConfirmMode(null)}
+      />
+
+      <ExportDialog
+        open={exportDialogOpen}
+        week={week}
+        courseName={
+          exportMode === 'noshow' && !selectedCourse
+            ? 'All Players No-Show'
+            : (selectedCourse?.name ?? '')
+        }
+        submitterNames={submitterNames}
+        submittedBy={submittedBy}
+        isExporting={isExporting}
+        onChangeSubmittedBy={setSubmittedBy}
+        onConfirm={handleConfirmExport}
+        onCancel={() => {
+          if (!isExporting) setExportDialogOpen(false);
+        }}
       />
     </div>
   );

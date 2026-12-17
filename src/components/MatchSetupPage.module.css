@@ -79,6 +79,33 @@
   cursor: pointer;
 }
 
+.weekDisplay {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-subtle);
+  color: var(--blue-950);
+  font-size: 0.98rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.weekDate {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.weekDisplayMuted {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 .teamsGrid {
   display: grid;
   grid-template-columns: 1fr;
@@ -159,11 +186,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .playerIdentity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.playerIdentityMain {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -190,7 +225,20 @@
   color: var(--team-b-text);
 }
 
+.absentBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--red-100);
+  color: var(--red-600);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .noShowToggle {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -207,15 +255,20 @@
 }
 
 .noShowToggleChecked {
-  border-color: var(--purple-700);
-  background-color: var(--purple-100);
-  color: var(--purple-700);
+  border-color: var(--indigo-700);
+  background-color: var(--indigo-100);
+  color: var(--indigo-700);
+}
+
+.noShowToggleDisabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .checkbox {
   width: 18px;
   height: 18px;
-  accent-color: var(--purple-700);
+  accent-color: var(--indigo-700);
   cursor: pointer;
 }
 
@@ -313,6 +366,28 @@
 
 .enterBtn:active {
   transform: scale(0.99);
+}
+
+.exportNoShowBtn {
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background-color: var(--blue-800);
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.exportNoShowBtn:hover:not(:disabled) {
+  background-color: var(--blue-900);
+}
+
+.exportNoShowBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 @media (min-width: 640px) {

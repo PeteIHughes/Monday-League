@@ -1,7 +1,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 11px;
 }
 
 .headerRow {
@@ -28,7 +28,7 @@
 
 .tableOuter {
   background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1.5px solid #8da7d2;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   overflow: hidden;
@@ -36,8 +36,14 @@
 
 .tableScroll {
   overflow: auto;
-  max-height: 70vh;
+  max-height: 75vh;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 900px) {
+  .tableScroll {
+    max-height: none;
+  }
 }
 
 .table {
@@ -45,18 +51,18 @@
   border-collapse: separate;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
-  min-width: 820px;
+  min-width: 740px;
 }
 
 .thead th {
   position: sticky;
   top: 0;
   z-index: 20;
-  background-color: var(--blue-900);
-  color: var(--text-on-dark);
-  border-bottom: 2px solid var(--blue-950);
-  border-right: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 8px 6px;
+  background-color: #dce6f7;
+  color: #162c4e;
+  border-bottom: 1.5px solid #9bb2d8;
+  border-right: 1px solid #b8c9e4;
+  padding: 6px 4px;
   text-align: center;
   vertical-align: middle;
 }
@@ -70,40 +76,79 @@
   left: 0;
   z-index: 30 !important;
   text-align: left !important;
-  padding-left: 12px !important;
-  min-width: 138px;
-  background-color: var(--blue-950) !important;
+  padding: 5px 6px 5px 8px !important;
+  width: 116px;
+  min-width: 112px;
+  max-width: 124px;
+  background-color: #cddbf2 !important;
+  border-right: 1.5px solid #9bb2d8 !important;
+}
+
+.cornerHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.cornerPlayer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.cornerHole {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cornerLabel {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #162c4e;
+  line-height: 1.2;
+}
+
+.cornerArrow {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  color: #254574;
 }
 
 .holeHeaderNum {
   display: block;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 800;
+  color: #162c4e;
 }
 
 .holeHeaderMeta {
   display: block;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.84);
-  line-height: 1.25;
+  color: #3b5276;
+  line-height: 1.2;
 }
 
 .totalsHeader {
-  min-width: 130px;
-  background-color: var(--blue-950) !important;
+  min-width: 112px;
+  background-color: #cddbf2 !important;
+  border-left: 1.5px solid #9bb2d8;
 }
 
 .row td {
-  border-bottom: 1px solid var(--border-subtle);
-  border-right: 1px solid var(--border-subtle);
-  padding: 8px 6px;
+  border-bottom: 1px solid #cbd7ea;
+  border-right: 1px solid #cbd7ea;
+  padding: 5px 4px;
   vertical-align: top;
-  background-color: var(--bg-surface);
+  background-color: #ffffff;
 }
 
 .row:nth-child(even) td {
-  background-color: var(--bg-surface-subtle);
+  background-color: #fafcff;
 }
 
 .row td:last-child {
@@ -116,37 +161,41 @@
   left: 0;
   z-index: 10;
   text-align: left;
-  padding: 10px 12px !important;
-  border-right: 2px solid var(--border-strong) !important;
+  width: 116px;
+  min-width: 112px;
+  max-width: 124px;
+  padding: 6px 6px 6px 8px !important;
+  border-right: 1.5px solid #9bb2d8 !important;
   vertical-align: middle !important;
 }
 
 .stickyPlayerCellA {
-  background-color: var(--team-a-bg) !important;
-  border-left: 4px solid var(--team-a-text);
+  background-color: #f4f8fd !important;
+  border-left: 3px solid #6b8ec2;
 }
 
 .stickyPlayerCellB {
-  background-color: var(--team-b-bg) !important;
-  border-left: 4px solid var(--team-b-text);
+  background-color: #fdf6f6 !important;
+  border-left: 3px solid #c47e85;
 }
 
 .playerName {
-  font-size: 0.94rem;
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--text-primary);
   display: block;
-  line-height: 1.25;
+  line-height: 1.15;
 }
 
 .playerMeta {
-  margin-top: 3px;
+  margin-top: 2px;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   flex-wrap: wrap;
-  font-size: 0.76rem;
+  font-size: 0.68rem;
   font-weight: 600;
+  line-height: 1.2;
   color: var(--text-secondary);
 }
 
@@ -175,9 +224,9 @@
 .subBadge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
-  border-radius: 8px;
-  font-size: 0.68rem;
+  padding: 1px 5px;
+  border-radius: 7px;
+  font-size: 0.62rem;
   font-weight: 800;
 }
 
@@ -192,7 +241,7 @@
 }
 
 .holeCell {
-  min-width: 74px;
+  min-width: 64px;
   text-align: center;
 }
 
@@ -200,34 +249,34 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-}
-
-.dotsRow {
-  min-height: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   gap: 3px;
 }
 
+.dotsRow {
+  min-height: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
 .strokeDot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background-color: var(--dot-blue);
   display: inline-block;
 }
 
 .cellSelect {
-  width: 52px;
-  min-height: 38px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
+  width: 46px;
+  min-height: 34px;
+  border-radius: 8px;
+  border: 1.5px solid #8fa8d1;
+  background-color: #ffffff;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.98rem;
+  font-size: 0.92rem;
   font-weight: 700;
   text-align: center;
   text-align-last: center;
@@ -235,18 +284,18 @@
 }
 
 .cellSelectFilled {
-  border-color: var(--blue-700);
-  background-color: var(--blue-50);
+  border-color: #6d8ec4;
+  background-color: #ffffff;
 }
 
 .metricsStack {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  font-size: 0.72rem;
+  gap: 1px;
+  font-size: 0.68rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
   white-space: nowrap;
 }
 
@@ -260,17 +309,17 @@
 
 .totalsCell {
   text-align: left;
-  padding: 10px 10px !important;
+  padding: 7px 8px !important;
   vertical-align: middle !important;
-  background-color: var(--blue-50) !important;
-  border-left: 2px solid var(--border-strong);
+  background-color: #f6f9fe !important;
+  border-left: 1.5px solid #9bb2d8;
 }
 
 .totalsStack {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 0.78rem;
+  gap: 3px;
+  font-size: 0.74rem;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -279,7 +328,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   color: var(--text-primary);
 }
 
@@ -289,10 +338,10 @@
 }
 
 .matchPointsRow td {
-  background-color: var(--blue-50);
-  border-top: 2px solid var(--border-strong);
-  border-right: 1px solid var(--border-subtle);
-  padding: 10px 6px;
+  background-color: #eef4fc;
+  border-top: 1.5px solid #9bb2d8;
+  border-right: 1px solid #cbd7ea;
+  padding: 7px 4px;
   text-align: center;
   vertical-align: middle;
 }
@@ -306,37 +355,42 @@
   left: 0;
   z-index: 10;
   text-align: left !important;
-  padding: 10px 12px !important;
-  border-right: 2px solid var(--border-strong) !important;
-  background-color: var(--blue-100) !important;
+  width: 116px;
+  min-width: 112px;
+  max-width: 124px;
+  padding: 6px 6px 6px 8px !important;
+  border-right: 1.5px solid #9bb2d8 !important;
+  background-color: #dce6f7 !important;
 }
 
 .pointsRowTitle {
   display: block;
-  font-size: 0.84rem;
+  font-size: 0.76rem;
   font-weight: 800;
-  color: var(--blue-950);
+  line-height: 1.15;
+  color: #162c4e;
 }
 
 .pointsRowSub {
   display: block;
   margin-top: 2px;
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 700;
+  line-height: 1.2;
 }
 
 .pointsCellValue {
   font-family: var(--font-sans);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 800;
   white-space: nowrap;
 }
 
 .totalsPointsCell {
-  background-color: var(--blue-100) !important;
-  border-left: 2px solid var(--border-strong);
+  background-color: #dce6f7 !important;
+  border-left: 1.5px solid #9bb2d8;
   font-family: var(--font-sans);
-  font-size: 0.94rem;
+  font-size: 0.9rem;
   font-weight: 800;
   white-space: nowrap;
 }

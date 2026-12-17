@@ -1,40 +1,51 @@
 import { useState } from 'react';
-import { WEEKS } from '../data/leagueData';
 import type { Course, Player, Team, TeamSetup, TeamSide } from '../types/league';
 import styles from './MatchSetupPage.module.css';
 
 interface MatchSetupPageProps {
   week: number | null;
+  scheduledDate?: string | null;
+  isWeekLoading?: boolean;
   courses: Course[];
   selectedCourse: Course | null;
   teams: Team[];
   subs: Player[];
+  absentNames?: Set<string>;
   teamA: TeamSetup;
   teamB: TeamSetup;
-  onWeekChange: (week: number | null) => void;
+  updatingSlots?: Set<string>;
+  showNoShowExport: boolean;
+  isExporting: boolean;
   onCourseChange: (courseId: string) => void;
   onTeamChange: (side: TeamSide, teamId: string) => void;
   onSlotAttendanceChange: (side: TeamSide, slotIndex: 0 | 1, isNoShow: boolean) => void;
   onSlotSubChange: (side: TeamSide, slotIndex: 0 | 1, subName: string | null) => void;
   onClearRequest: () => void;
   onEnterScores: () => void;
+  onExportNoShow: () => void;
 }
 
 export function MatchSetupPage({
   week,
+  scheduledDate = null,
+  isWeekLoading = false,
   courses,
   selectedCourse,
   teams,
   subs,
+  absentNames,
   teamA,
   teamB,
-  onWeekChange,
+  updatingSlots,
+  showNoShowExport,
+  isExporting,
   onCourseChange,
   onTeamChange,
   onSlotAttendanceChange,
   onSlotSubChange,
   onClearRequest,
   onEnterScores,
+  onExportNoShow,
 }: MatchSetupPageProps) {
   const [setupError, setSetupError] = useState<string | null>(null);
 
@@ -48,7 +59,7 @@ export function MatchSetupPage({
 
   const handleEnterClick = () => {
     if (!selectedCourse) {
-      setSetupError('Please select a Course before entering scores.');
+      setSetupError('Please select a course before entering scores.');
       return;
     }
     setSetupError(null);
@@ -98,7 +109,7 @@ export function MatchSetupPage({
                 value={t.id}
                 disabled={Boolean(otherTeamId) && t.id === otherTeamId}
               >
-                {t.name} ({t.players[0].name} &amp; {t.players[1].name})
+                {t.name} ({t.players.map((p) => p.name).join(' & ')})
               </option>
             ))}
           </select>
@@ -112,34 +123,48 @@ export function MatchSetupPage({
                 const slotConfig = setup.slots[slotIndex];
                 const noShowId = `noshow-${side}-${slotIndex}`;
                 const subSelectId = `sub-${side}-${slotIndex}`;
+                const isReportedAbsent = Boolean(
+                  regularPlayer &&
+                    absentNames?.has(regularPlayer.name.toLowerCase())
+                );
+
+                const isSlotUpdating = Boolean(updatingSlots?.has(`${side}${slotIndex}`));
 
                 return (
                   <div key={slotIndex} className={styles.slotBox}>
                     <div className={styles.slotTopRow}>
                       <div className={styles.playerIdentity}>
-                        <span className={styles.playerName}>
-                          {regularPlayer.name}
-                        </span>
-                        <span
-                          className={`${styles.playerHcp} ${
-                            side === 'A' ? styles.playerHcpA : styles.playerHcpB
-                          }`}
-                        >
-                          Hcp {regularPlayer.handicap}
-                        </span>
+                        <div className={styles.playerIdentityMain}>
+                          <span className={styles.playerName}>
+                            {regularPlayer ? regularPlayer.name : 'Open Slot'}
+                          </span>
+                          {regularPlayer && (
+                            <span
+                              className={`${styles.playerHcp} ${
+                                side === 'A' ? styles.playerHcpA : styles.playerHcpB
+                              }`}
+                            >
+                              Hcp {regularPlayer.handicap}
+                            </span>
+                          )}
+                        </div>
+                        {isReportedAbsent && (
+                          <span className={styles.absentBadge}>Absent</span>
+                        )}
                       </div>
 
                       <label
                         htmlFor={noShowId}
                         className={`${styles.noShowToggle} ${
                           slotConfig.isNoShow ? styles.noShowToggleChecked : ''
-                        }`}
+                        } ${isSlotUpdating ? styles.noShowToggleDisabled : ''}`}
                       >
                         <input
                           id={noShowId}
                           type="checkbox"
                           className={styles.checkbox}
                           checked={slotConfig.isNoShow}
+                          disabled={isSlotUpdating}
                           onChange={(e) =>
                             onSlotAttendanceChange(side, slotIndex, e.target.checked)
                           }
@@ -169,13 +194,16 @@ export function MatchSetupPage({
                           {subs.map((sub) => {
                             const takenElsewhere =
                               usedSubs.has(sub.name) && slotConfig.subName !== sub.name;
+                            const isSubAbsent = Boolean(
+                              absentNames?.has(sub.name.toLowerCase())
+                            );
                             return (
                               <option
                                 key={sub.name}
                                 value={sub.name}
                                 disabled={takenElsewhere}
                               >
-                                {sub.name} (Hcp {sub.handicap})
+                                {sub.name} (Hcp {sub.handicap}){isSubAbsent ? ' — Absent' : ''}
                               </option>
                             );
                           })}
@@ -208,25 +236,27 @@ export function MatchSetupPage({
         <h2 className={styles.cardHeading}>Match Details</h2>
         <div className={styles.controlsGrid}>
           <div className={styles.field}>
-            <label htmlFor="select-week" className={styles.label}>
+            <span id="week-display-label" className={styles.label}>
               Week
-            </label>
-            <select
-              id="select-week"
-              className={styles.select}
-              value={week === null ? '' : String(week)}
-              onChange={(e) => {
-                const val = e.target.value;
-                onWeekChange(val === '' ? null : Number(val));
-              }}
+            </span>
+            <div
+              id="week-display"
+              className={`${styles.weekDisplay} ${
+                isWeekLoading || week === null ? styles.weekDisplayMuted : ''
+              }`}
+              aria-labelledby="week-display-label"
             >
-              <option value="">--Week--</option>
-              {WEEKS.map((w) => (
-                <option key={w} value={w}>
-                  Week {w}
-                </option>
-              ))}
-            </select>
+              <span>
+                {isWeekLoading
+                  ? 'Loading...'
+                  : week !== null
+                    ? `Week ${week}`
+                    : 'Unavailable'}
+              </span>
+              {!isWeekLoading && week !== null && scheduledDate && (
+                <span className={styles.weekDate}>{scheduledDate}</span>
+              )}
+            </div>
           </div>
 
           <div className={styles.field}>
@@ -268,6 +298,17 @@ export function MatchSetupPage({
         <button type="button" className={styles.clearBtn} onClick={onClearRequest}>
           Clear
         </button>
+        {showNoShowExport && (
+          <button
+            id="setup-export-noshow-btn"
+            type="button"
+            className={styles.exportNoShowBtn}
+            disabled={isExporting}
+            onClick={onExportNoShow}
+          >
+            {isExporting ? 'Exporting...' : 'Export No-Show Teams'}
+          </button>
+        )}
         <button type="button" className={styles.enterBtn} onClick={handleEnterClick}>
           Enter Scores
         </button>

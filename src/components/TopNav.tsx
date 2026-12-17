@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { PageId } from '../types/league';
 import styles from './TopNav.module.css';
 
@@ -6,19 +7,77 @@ interface TopNavProps {
   onNavigate: (page: PageId) => void;
 }
 
-const NAV_ITEMS: Array<{ id: PageId; fullLabel: string; shortLabel: string }> = [
-  { id: 'match', fullLabel: 'Match Setup', shortLabel: 'Setup' },
-  { id: 'hole', fullLabel: 'Hole Entry', shortLabel: 'Hole' },
-  { id: 'card', fullLabel: 'Scorecard', shortLabel: 'Card' },
-  { id: 'summary', fullLabel: 'Summary', shortLabel: 'Summary' },
+interface NavItem {
+  id: PageId;
+  fullLabel: string;
+  shortLabel: string;
+  mobilePrimary?: boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'match', fullLabel: 'Match Setup', shortLabel: 'Match', mobilePrimary: true },
+  { id: 'card', fullLabel: 'Scorecard', shortLabel: 'Card', mobilePrimary: true },
+  { id: 'hole', fullLabel: 'Hole Entry', shortLabel: 'Hole', mobilePrimary: true },
+  { id: 'summary', fullLabel: 'Summary', shortLabel: 'Summary', mobilePrimary: true },
+  { id: 'standings', fullLabel: 'Standings', shortLabel: 'Standings' },
+  { id: 'absence', fullLabel: 'Player Status', shortLabel: 'Status' },
+  { id: 'admin', fullLabel: 'Admin', shortLabel: 'Admin' },
 ];
 
+const MOBILE_PRIMARY_ITEMS = NAV_ITEMS.filter((item) => item.mobilePrimary);
+const MOBILE_OVERFLOW_ITEMS = NAV_ITEMS.filter((item) => !item.mobilePrimary);
+
 export function TopNav({ activePage, onNavigate }: TopNavProps) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreWrapperRef = useRef<HTMLDivElement | null>(null);
+
+  const isOverflowActive = MOBILE_OVERFLOW_ITEMS.some(
+    (item) => item.id === activePage
+  );
+  const activeOverflowItem = MOBILE_OVERFLOW_ITEMS.find(
+    (item) => item.id === activePage
+  );
+
+  useEffect(() => {
+    if (!moreOpen) return;
+
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        moreWrapperRef.current &&
+        !moreWrapperRef.current.contains(e.target as Node)
+      ) {
+        setMoreOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreOpen]);
+
+  const handleSelectPage = (page: PageId) => {
+    setMoreOpen(false);
+    onNavigate(page);
+  };
+
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
         <span className={styles.brand}>Monday League</span>
-        <nav className={styles.nav} aria-label="Primary navigation">
+
+        {/* Desktop / Tablet: single-row horizontal navigation */}
+        <nav className={styles.desktopNav} aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => {
             const isActive = item.id === activePage;
             return (
@@ -28,13 +87,80 @@ export function TopNav({ activePage, onNavigate }: TopNavProps) {
                 aria-label={item.fullLabel}
                 aria-current={isActive ? 'page' : undefined}
                 className={`${styles.navButton} ${isActive ? styles.navButtonActive : ''}`}
-                onClick={() => onNavigate(item.id)}
+                onClick={() => handleSelectPage(item.id)}
               >
-                <span className={styles.labelFull}>{item.fullLabel}</span>
-                <span className={styles.labelShort}>{item.shortLabel}</span>
+                {item.fullLabel}
               </button>
             );
           })}
+        </nav>
+
+        {/* Mobile (<720px): Priority+ 5-slot bar (4 core scoring tabs + More menu) */}
+        <nav className={styles.mobileNav} aria-label="Mobile navigation">
+          {MOBILE_PRIMARY_ITEMS.map((item) => {
+            const isActive = item.id === activePage;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={item.fullLabel}
+                aria-current={isActive ? 'page' : undefined}
+                className={`${styles.navButton} ${isActive ? styles.navButtonActive : ''}`}
+                onClick={() => handleSelectPage(item.id)}
+              >
+                {item.shortLabel}
+              </button>
+            );
+          })}
+
+          <div ref={moreWrapperRef} className={styles.moreWrapper}>
+            <button
+              id="mobile-nav-more-btn"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              aria-label={
+                activeOverflowItem
+                  ? `More pages (${activeOverflowItem.fullLabel})`
+                  : 'More pages'
+              }
+              className={`${styles.navButton} ${styles.moreTrigger} ${
+                isOverflowActive ? styles.navButtonActive : ''
+              }`}
+              onClick={() => setMoreOpen((prev) => !prev)}
+            >
+              <span>{activeOverflowItem ? activeOverflowItem.shortLabel : 'More'}</span>
+              <span className={styles.caret} aria-hidden="true">
+                {moreOpen ? '▴' : '▾'}
+              </span>
+            </button>
+
+            {moreOpen && (
+              <div
+                className={styles.moreMenu}
+                role="menu"
+                aria-label="Additional pages"
+              >
+                {MOBILE_OVERFLOW_ITEMS.map((item) => {
+                  const isActive = item.id === activePage;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`${styles.moreMenuItem} ${
+                        isActive ? styles.moreMenuItemActive : ''
+                      }`}
+                      onClick={() => handleSelectPage(item.id)}
+                    >
+                      {item.fullLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
       </div>
     </header>

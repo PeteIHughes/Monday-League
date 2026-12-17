@@ -1,4 +1,4 @@
-export type PageId = 'match' | 'hole' | 'card' | 'summary';
+export type PageId = 'match' | 'card' | 'hole' | 'summary' | 'standings' | 'absence' | 'admin';
 
 export type SlotKey = 'A0' | 'A1' | 'B0' | 'B1';
 
@@ -20,7 +20,7 @@ export interface Player {
 export interface Team {
   id: string;
   name: string;
-  players: [Player, Player];
+  players: Player[];
 }
 
 export interface TeamSlotConfig {
@@ -43,7 +43,7 @@ export interface ActivePlayer {
   isSub: boolean;
 }
 
-/** Nine hole gross scores (1-9 or null when unentered) per slot key. */
+/** Nine hole gross scores (1-12 or null when unentered) per slot key. */
 export type HoleScoresArray = (number | null)[];
 export type ScoresMap = Record<SlotKey, HoleScoresArray>;
 
@@ -118,9 +118,162 @@ export interface MatchSummaryResult {
 }
 
 export interface ExportRow {
-  dateTime: string;
-  week: number;
-  player: string;
-  scoreGross: number;
-  adj: number;
+  teamName: string;
+  team: TeamSide;
+  playerName: string;
+  isSub: boolean;
+  handicap: number;
+  scores: (number | '')[];
+  adjGrossTotal: number | '';
+  matchPoints: number;
 }
+
+export interface ExportTeamMatchPoints {
+  teamA: {
+    teamName: string;
+    points: number;
+  };
+  teamB: {
+    teamName: string;
+    points: number;
+  };
+}
+
+export interface ExportPayload {
+  week: number | null;
+  course: string;
+  submittedBy: string;
+  teamMatchPoints: ExportTeamMatchPoints;
+  rows: ExportRow[];
+}
+
+export type PlayerAttendanceStatus = 'present' | 'absent';
+
+export interface PlayerStatusRecord {
+  week: number | null;
+  playerName: string;
+  role: 'player' | 'sub';
+  teamName: string;
+  status: PlayerAttendanceStatus;
+  updatedAt?: string;
+}
+
+export interface PlayerStatusExportPayload {
+  action: 'setPlayerStatus';
+  week: number | null;
+  playerName: string;
+  role: 'player' | 'sub';
+  teamName: string;
+  status: PlayerAttendanceStatus;
+  updatedAt: string;
+}
+
+export interface AdminWeekExportPayload {
+  action: 'setCurrentWeek';
+  week: number;
+  updatedAt: string;
+}
+
+export interface AdminAddPlayerPayload {
+  action: 'addRosterPlayer';
+  teamId: string;
+  teamName: string;
+  playerName: string;
+  handicap: number;
+  removePlayerNames?: string[];
+  updatedAt: string;
+}
+
+export interface AdminAddSubPayload {
+  action: 'addSubPlayer';
+  playerName: string;
+  handicap: number;
+  updatedAt: string;
+}
+
+export interface AdminRemoveSubPayload {
+  action: 'removeSubPlayer';
+  playerName: string;
+  updatedAt: string;
+}
+
+export interface AdminPlayerScoreEntry {
+  week: number;
+  teamName: string;
+  playerName: string;
+  adjGrossTotal: number;
+  totalPoints: number | null;
+  teamPoints: number | null;
+}
+
+export interface AdminTeamPointsEntry {
+  week: number;
+  teamName: string;
+  teamPoints: number;
+  totalPoints: number;
+}
+
+export interface AdminGetWeekDataPayload {
+  action: 'getWeekData';
+  week: number;
+}
+
+export interface AdminUpsertScorePayload {
+  action: 'upsertPlayerScore';
+  week: number;
+  teamId: string;
+  teamName: string;
+  playerName: string;
+  adjGrossTotal: number;
+  updatedAt: string;
+}
+
+export interface AdminUpdateTeamPointsPayload {
+  action: 'updateTeamPoints';
+  week: number;
+  teamId: string;
+  teamName: string;
+  teamPoints: number;
+  totalPoints: number;
+  updatedAt: string;
+}
+
+export interface ScheduleMatchup {
+  teamA: string;
+  teamB: string;
+}
+
+export interface WeekSchedule {
+  week: number;
+  date: string;
+  course: string;
+  matchups: ScheduleMatchup[];
+}
+
+export interface AdminUpdateSchedulePayload {
+  action: 'updateWeekSchedule';
+  week: number;
+  date: string;
+  course: string;
+  matchups: ScheduleMatchup[];
+  updatedAt: string;
+}
+
+export interface TeamStanding {
+  teamName: string;
+  matchPoints: number;
+  totalPoints: number;
+}
+
+export interface PlayerRecentScore {
+  weekLabel: string;
+  score: number;
+}
+
+export interface PlayerHandicapEntry {
+  playerName: string;
+  handicap: number | null;
+  recentScores: PlayerRecentScore[];
+  sheetOrder: number;
+}
+

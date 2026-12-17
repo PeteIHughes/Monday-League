@@ -134,11 +134,17 @@
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 16px;
+  padding: 14px 10px;
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: 16px;
+  }
 }
 
 .sectionHeading {
@@ -326,36 +332,52 @@
 
 .pointsTable {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-variant-numeric: tabular-nums;
-  min-width: 520px;
 }
 
 .pointsTable th {
   text-align: center;
-  padding: 10px 8px;
-  font-size: 0.8rem;
+  padding: 7px 4px;
+  font-size: 0.74rem;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--blue-900);
   background-color: var(--blue-50);
   border-bottom: 2px solid var(--border-strong);
 }
 
 .pointsTable th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
   text-align: left;
+  padding-left: 6px;
+  background-color: var(--blue-50);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .pointsTable td {
-  padding: 9px 8px;
+  padding: 6px 4px;
   text-align: center;
-  font-size: 0.88rem;
+  font-size: 0.8rem;
+  line-height: 1.25;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
+  background-color: var(--bg-surface);
 }
 
 .pointsTable td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
   text-align: left;
+  padding-left: 6px;
   font-weight: 700;
+  white-space: nowrap;
+  background-color: var(--bg-surface);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .totalRow td {
@@ -365,9 +387,14 @@
   border-bottom: none;
 }
 
+.totalRow td:first-child {
+  background-color: var(--blue-50);
+}
+
 .ptsHighlight {
   font-family: var(--font-sans);
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .pointsTeamA {
@@ -384,8 +411,30 @@
 
 .subDetail {
   display: block;
-  font-size: 0.72rem;
+  font-size: 0.67rem;
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .pointsTable th {
+    padding: 8px 8px;
+    font-size: 0.8rem;
+  }
+
+  .pointsTable th:first-child,
+  .pointsTable td:first-child {
+    padding-left: 8px;
+  }
+
+  .pointsTable td {
+    padding: 7px 8px;
+    font-size: 0.86rem;
+  }
+
+  .subDetail {
+    font-size: 0.71rem;
+  }
 }
 
 .actionsBar {

@@ -1,0 +1,449 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.headerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--blue-950);
+  letter-spacing: -0.02em;
+}
+
+.headerMetaGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.weekMeta {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.refreshBtn {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--blue-900);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.refreshBtn:hover:not(:disabled) {
+  background-color: var(--blue-50);
+}
+
+.refreshBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: 20px;
+  }
+}
+
+.cardHeadingRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cardHeading {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--blue-900);
+}
+
+.cardSubMeta {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.filterToolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .filterToolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  max-width: 360px;
+}
+
+.searchInput {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 38px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.searchInput::placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.clearSearchBtn {
+  position: absolute;
+  right: 4px;
+  min-width: 32px;
+  min-height: 32px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.clearSearchBtn:hover {
+  background-color: var(--blue-50);
+  color: var(--blue-900);
+}
+
+.segmentedGroup {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-subtle);
+  padding: 2px;
+  gap: 2px;
+  align-self: flex-start;
+}
+
+.segmentBtn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segmentBtn:hover {
+  color: var(--blue-900);
+}
+
+.segmentBtnActive {
+  background-color: var(--blue-900);
+  color: #ffffff;
+}
+
+.segmentBtnActive:hover {
+  color: #ffffff;
+}
+
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.dataTable thead th {
+  background-color: var(--blue-50);
+  border-bottom: 1px solid var(--border-strong);
+  padding: 0;
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--blue-900);
+  white-space: nowrap;
+}
+
+.dataTable thead th.colNum {
+  text-align: right;
+}
+
+.staticHeaderCell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+
+.sortBtn {
+  appearance: none;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.colNum .sortBtn {
+  justify-content: flex-end;
+}
+
+.sortBtn:hover {
+  background-color: var(--blue-100);
+}
+
+.sortIndicator {
+  font-size: 0.8em;
+  color: var(--blue-700);
+}
+
+.dataTable tbody tr {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dataTable tbody tr:last-child {
+  border-bottom: none;
+}
+
+.dataTable tbody tr:hover {
+  background-color: var(--bg-surface-subtle);
+}
+
+.dataTable tbody td {
+  padding: 10px 12px;
+  vertical-align: middle;
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.rankCol {
+  width: 68px;
+}
+
+.rankCell {
+  font-weight: 800;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.rankLeader {
+  color: var(--green-700);
+}
+
+.primaryNameCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+}
+
+.primaryName {
+  font-weight: 700;
+  color: var(--blue-950);
+  line-height: 1.25;
+}
+
+.secondarySubtext {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.numCell {
+  text-align: right;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.totalPtsCell {
+  text-align: right;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.recentScoresCell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.scoresList {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.scoreBox {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-subtle);
+}
+
+.scoreValue {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--blue-950);
+}
+
+.scoreWeek {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.mutedDash {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.noticeBox {
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.resetFilterBtn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--blue-900);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.resetFilterBtn:hover {
+  background-color: var(--blue-50);
+}
+
+@media (max-width: 520px) {
+  .card {
+    padding: 14px 12px;
+  }
+
+  .dataTable thead th {
+    font-size: 0.7rem;
+    letter-spacing: 0.01em;
+  }
+
+  .dataTable thead th .sortBtn,
+  .staticHeaderCell {
+    padding: 7px 6px;
+    gap: 2px;
+  }
+
+  .dataTable tbody td {
+    padding: 8px 6px;
+    font-size: 0.84rem;
+  }
+
+  .primaryNameCell {
+    min-width: 0;
+  }
+
+  .secondarySubtext {
+    font-size: 0.72rem;
+  }
+
+  .rankCol {
+    width: 40px;
+  }
+
+  .scoresList {
+    gap: 3px;
+  }
+
+  .scoreBox {
+    padding: 2px 5px;
+    gap: 2px;
+  }
+
+  .scoreValue {
+    font-size: 0.8rem;
+  }
+
+  .scoreWeek {
+    font-size: 0.65rem;
+  }
+}

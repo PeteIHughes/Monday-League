@@ -3,8 +3,10 @@ import {
   areAllNineHolesCompleted,
   computeHolePlayerMetrics,
   computeMatchSummary,
+  getLowestMatchHandicap,
+  getRelativeHandicap,
 } from '../utils/scoring';
-import { SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
+import { MAX_HOLE_SCORE, MIN_HOLE_SCORE, SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
 import styles from './HoleEntryPage.module.css';
 
 interface HoleEntryPageProps {
@@ -69,6 +71,7 @@ export function HoleEntryPage({
   const strokeIndexDisp = course.strokeIndexDisp[activeHole];
 
   const activePlayers = [...teamAPlayers, ...teamBPlayers];
+  const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
   const canExport = areAllNineHolesCompleted(activePlayers, scores);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
   const currentHolePoints = summary.holes[activeHole];
@@ -87,7 +90,7 @@ export function HoleEntryPage({
       onScoreChange(player.slotKey, activeHole, par);
       return;
     }
-    const next = Math.min(9, Math.max(1, current + delta));
+    const next = Math.min(MAX_HOLE_SCORE, Math.max(MIN_HOLE_SCORE, current + delta));
     onScoreChange(player.slotKey, activeHole, next);
   };
 
@@ -101,7 +104,21 @@ export function HoleEntryPage({
             disabled={activeHole === 0}
             onClick={() => onSelectHole(Math.max(0, activeHole - 1))}
           >
-            <span className={styles.arrowGlyph} aria-hidden="true">&#129136;</span> Previous Hole
+            <svg
+              className={styles.arrowIcon}
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M13.5 8H3M3 8L7.25 3.75M3 8L7.25 12.25"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Previous Hole
           </button>
 
           <div className={styles.holeHeaderInfo}>
@@ -119,7 +136,21 @@ export function HoleEntryPage({
             disabled={activeHole === 8}
             onClick={() => onSelectHole(Math.min(8, activeHole + 1))}
           >
-            Next Hole <span className={styles.arrowGlyph} aria-hidden="true">&#129138;</span>
+            Next Hole
+            <svg
+              className={styles.arrowIcon}
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M2.5 8H13M13 8L8.75 3.75M13 8L8.75 12.25"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </div>
 
@@ -197,11 +228,12 @@ export function HoleEntryPage({
         <section className={styles.playersList} aria-label="Hole player scores">
           {activePlayers.map((player) => {
             const gross = scores[player.slotKey][activeHole];
+            const playingHcp = getRelativeHandicap(player.handicap, lowestMatchHcp);
             const metrics = computeHolePlayerMetrics(
               gross,
               par,
               strokeIndex,
-              player.handicap
+              playingHcp
             );
             const isTeamA = player.side === 'A';
 
@@ -256,7 +288,7 @@ export function HoleEntryPage({
                     type="button"
                     className={styles.stepBtn}
                     aria-label={`Decrease gross score for ${player.name}`}
-                    disabled={gross !== null && gross <= 1}
+                    disabled={gross !== null && gross <= MIN_HOLE_SCORE}
                     onClick={() => handleStep(player, -1)}
                   >
                     −
@@ -285,7 +317,7 @@ export function HoleEntryPage({
                     type="button"
                     className={styles.stepBtn}
                     aria-label={`Increase gross score for ${player.name}`}
-                    disabled={gross !== null && gross >= 9}
+                    disabled={gross !== null && gross >= MAX_HOLE_SCORE}
                     onClick={() => handleStep(player, 1)}
                   >
                     +

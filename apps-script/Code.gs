@@ -1,0 +1,142 @@
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+
+    const data = JSON.parse(e.postData.contents);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    // Admin: change current week
+    if (data.action === "setCurrentWeek") {
+      const result = handleSetCurrentWeek(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: add a player to Roster
+    if (data.action === "addRosterPlayer") {
+      const result = handleAddRosterPlayer(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: add a substitute
+    if (data.action === "addSubPlayer") {
+      const result = handleAddSubPlayer(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: remove a substitute
+    if (data.action === "removeSubPlayer") {
+      const result = handleRemoveSubPlayer(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: load player scores and team points for given week
+    if (data.action === "getWeekData") {
+      const result = handleGetWeekData(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: modify or add a player's gross score
+    if (data.action === "upsertPlayerScore") {
+      const result = handleUpsertPlayerScore(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: modify a team's points
+    if (data.action === "updateTeamPoints") {
+      const result = handleUpdateTeamPoints(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Player attendance update
+    if (data.action === "setPlayerStatus") {
+      const result = handleSetPlayerStatus(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Match score submission
+    const sheet = ss.getSheetByName("Scores") || ss.getActiveSheet();
+    const timestamp = new Date();
+    const submittedBy = data.submittedBy || "";
+    const week = data.week;
+
+    const appendedRows = [];
+    (data.rows || []).forEach((row) => {
+      const totalPoints = row.matchPoints ?? "";
+      const teamPoints = calcTeamPoints(totalPoints);
+
+      const newRow = [
+        timestamp,
+        week,
+        row.teamName || (row.team ? `Team ${row.team}` : ""),
+        row.playerName || "No-Show",
+        row.adjGrossTotal ?? "",
+        totalPoints,
+        teamPoints,
+        submittedBy,
+      ];
+      sheet.appendRow(newRow);
+      appendedRows.push(newRow);
+    });
+
+    const recipients = getRecipientEmails(ss, "eMails", "Email", "Admin");
+    const textRecipients = getTextRecipients(ss, "eMails", "Admin");
+
+    // Always send a per-submission email (and text when enabled) when recipients exist
+    if (appendedRows.length > 0) {
+      if (recipients.length > 0) {
+        sendSubmissionEmail(
+          recipients,
+          week,
+          appendedRows,
+          timestamp,
+          submittedBy,
+        );
+      }
+      if (textRecipients.length > 0) {
+        // sendTextViaEmailGateway(
+        //   textRecipients,
+        //   buildSubmissionBody(week, appendedRows, timestamp, submittedBy),
+        // );
+      }
+    }
+
+    // When all 8 teams have reported for this week:
+    // - Send full-week email (and text when enabled)
+    // - Append a new score column on "Handicaps" tab
+    // - Update cumulative "Points" tab
+    // - Advance "Week"
+    const weekRows = getRowsForWeek(sheet, week);
+    const teamsReceived = getDistinctTeamsInWeekRows(weekRows);
+
+    if (teamsReceived.length === 8) {
+      if (recipients.length > 0) {
+        sendFullWeekEmail(recipients, week, weekRows, timestamp);
+      }
+      if (textRecipients.length > 0) {
+        // sendTextViaEmailGateway(
+        //   textRecipients,
+        //   buildFullWeekBody(week, weekRows, timestamp),
+        // );
+      }
+      updateTeamPointsTab(ss, "Points", weekRows);
+      updateHandicapsTab(ss, "Handicaps", week, weekRows);
+      advanceWeekTab(ss, "Admin");
+    }
+
+    return jsonOutput({
+      status: "success",
+      rowsAdded: appendedRows.length,
+      weekRowsTotal: weekRows.length,
+      weekTeamsSubmitted: teamsReceived.length,
+      teams: teamsReceived,
+    });
+  } catch (err) {
+    return jsonOutput({
+      status: "error",
+      message: err && err.message ? err.message : String(err),
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}

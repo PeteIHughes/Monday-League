@@ -1,5 +1,10 @@
 import type { ActivePlayer, Course, ScoresMap, Team } from '../types/league';
-import { computeMatchSummary, computePlayerTotals } from '../utils/scoring';
+import {
+  computeMatchSummary,
+  computePlayerTotals,
+  getLowestMatchHandicap,
+  getRelativeHandicap,
+} from '../utils/scoring';
 import { toneClass } from '../utils/uiHelpers';
 import styles from './SummaryPage.module.css';
 
@@ -43,6 +48,7 @@ export function SummaryPage({
   }
 
   const totalPar = course.pars.reduce((sum, p) => sum + p, 0);
+  const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
   const teamALabel = teamAInfo?.name ?? 'Team A';
   const teamBLabel = teamBInfo?.name ?? 'Team B';
@@ -63,10 +69,11 @@ export function SummaryPage({
   );
 
   const renderPlayerCard = (player: ActivePlayer) => {
+    const playingHcp = getRelativeHandicap(player.handicap, lowestMatchHcp);
     const totals = computePlayerTotals(
       course,
       scores[player.slotKey],
-      player.handicap
+      playingHcp
     );
     const isTeamA = player.side === 'A';
 

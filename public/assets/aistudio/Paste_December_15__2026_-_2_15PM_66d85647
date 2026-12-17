@@ -1,0 +1,1096 @@
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+
+    const data = JSON.parse(e.postData.contents);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    // Admin: change current week
+    if (data.action === "setCurrentWeek") {
+      const result = handleSetCurrentWeek(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: add a player to Roster
+    if (data.action === "addRosterPlayer") {
+      const result = handleAddRosterPlayer(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: add a substitute
+    if (data.action === "addSubPlayer") {
+      const result = handleAddSubPlayer(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: remove a substitute
+    if (data.action === "removeSubPlayer") {
+      const result = handleRemoveSubPlayer(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: load player scores and team points for given week
+    if (data.action === "getWeekData") {
+      const result = handleGetWeekData(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: modify or add a player's gross score
+    if (data.action === "upsertPlayerScore") {
+      const result = handleUpsertPlayerScore(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: modify a team's points
+    if (data.action === "updateTeamPoints") {
+      const result = handleUpdateTeamPoints(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Player attendance update
+    if (data.action === "setPlayerStatus") {
+      const result = handleSetPlayerStatus(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Match score submission
+    const sheet = ss.getSheetByName("Scores") || ss.getActiveSheet();
+    const timestamp = new Date();
+    const submittedBy = data.submittedBy || "";
+    const week = data.week;
+
+    const appendedRows = [];
+    (data.rows || []).forEach((row) => {
+      const totalPoints = row.matchPoints ?? "";
+      const teamPoints = calcTeamPoints(totalPoints);
+
+      const newRow = [
+        timestamp,
+        week,
+        row.teamName || (row.team ? `Team ${row.team}` : ""),
+        row.playerName || "No-Show",
+        row.adjGrossTotal ?? "",
+        totalPoints,
+        teamPoints,
+        submittedBy,
+      ];
+      sheet.appendRow(newRow);
+      appendedRows.push(newRow);
+    });
+
+    const recipients = getRecipientEmails(ss, "eMails", "Email");
+
+    // Always send a per-submission email when recipients exist
+    if (recipients.length > 0 && appendedRows.length > 0) {
+      sendSubmissionEmail(
+        recipients,
+        week,
+        appendedRows,
+        timestamp,
+        submittedBy,
+      );
+    }
+
+    // When all 8 teams have reported for this week:
+    // - Send full-week email
+    // - Append a new score column on "Handicaps" tab
+    // - Update cumulative "Points" tab
+    // - Advance "Week"
+    const weekRows = getRowsForWeek(sheet, week);
+    const teamsReceived = getDistinctTeamsInWeekRows(weekRows);
+
+    if (teamsReceived.length === 8) {
+      if (recipients.length > 0) {
+        sendFullWeekEmail(recipients, week, weekRows, timestamp);
+      }
+      updateTeamPointsTab(ss, "Points", weekRows);
+      updateHandicapsTab(ss, "Handicaps", week, weekRows);
+      advanceWeekTab(ss, "Week");
+    }
+
+    return jsonOutput({
+      status: "success",
+      rowsAdded: appendedRows.length,
+      weekRowsTotal: weekRows.length,
+      weekTeamsSubmitted: teamsReceived.length,
+      teams: teamsReceived,
+    });
+  } catch (err) {
+    return jsonOutput({
+      status: "error",
+      message: err && err.message ? err.message : String(err),
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function jsonOutput(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON,
+  );
+}
+
+function getSheetByNames(ss, names) {
+  const sheets = ss.getSheets();
+  for (let n = 0; n < names.length; n++) {
+    const target = String(names[n]).trim().toLowerCase();
+    for (let i = 0; i < sheets.length; i++) {
+      if (sheets[i].getName().trim().toLowerCase() === target) {
+        return sheets[i];
+      }
+    }
+  }
+  return null;
+}
+
+function parseWeekNumber(val) {
+  if (typeof val === "number" && !isNaN(val)) {
+    return Math.floor(val);
+  }
+  const m = String(val || "")
+    .trim()
+    .match(/(\d+)/);
+  return m ? parseInt(m[1], 10) : NaN;
+}
+
+function handleSetPlayerStatus(ss, data) {
+  const statusSheet = getSheetByNames(ss, ["Status"]);
+  if (!statusSheet) {
+    throw new Error('Could not find a "Status" tab in the spreadsheet.');
+  }
+
+  const playerName = String(data.playerName || "").trim();
+  if (!playerName) {
+    throw new Error("Missing playerName.");
+  }
+
+  const targetWeek =
+    data.week !== null && data.week !== undefined && data.week !== ""
+      ? parseInt(data.week, 10)
+      : null;
+  const cellValue =
+    String(data.status || "")
+      .trim()
+      .toLowerCase() === "absent"
+      ? "Absent"
+      : "";
+
+  const lastRow = Math.max(statusSheet.getLastRow(), 1);
+  const lastCol = Math.max(statusSheet.getLastColumn(), 2);
+  const headers = statusSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+
+  // Find matching player row
+  let targetRow = -1;
+  if (lastRow >= 2) {
+    const colA = statusSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < colA.length; i++) {
+      if (
+        String(colA[i][0] || "")
+          .trim()
+          .toLowerCase() === playerName.toLowerCase()
+      ) {
+        targetRow = i + 2;
+        break;
+      }
+    }
+  }
+  if (targetRow === -1) {
+    targetRow = statusSheet.getLastRow() + 1;
+    if (targetRow < 2) targetRow = 2;
+    statusSheet.getRange(targetRow, 1).setValue(playerName);
+  }
+
+  // Find target week column (e.g. "Week 5")
+  let targetCol = -1;
+  if (targetWeek !== null && !isNaN(targetWeek)) {
+    for (let c = 1; c < headers.length; c++) {
+      const h = String(headers[c] || "").trim();
+      const m = h.match(/(\d+)/);
+      if (m && parseInt(m[1], 10) === targetWeek) {
+        targetCol = c + 1;
+        break;
+      }
+    }
+    // Create Week column if it doesn't exist yet
+    if (targetCol === -1) {
+      targetCol = headers.length + 1;
+      statusSheet.getRange(1, targetCol).setValue(`Week ${targetWeek}`);
+    }
+  } else {
+    for (let c = 1; c < headers.length; c++) {
+      if (
+        String(headers[c] || "")
+          .trim()
+          .toLowerCase() === "status"
+      ) {
+        targetCol = c + 1;
+        break;
+      }
+    }
+    if (targetCol === -1) {
+      targetCol = 2;
+    }
+  }
+
+  statusSheet.getRange(targetRow, targetCol).setValue(cellValue);
+
+  return {
+    status: "success",
+    action: "setPlayerStatus",
+    playerName: playerName,
+    week: targetWeek,
+    value: cellValue || "Playing",
+  };
+}
+
+function handleSetCurrentWeek(ss, data) {
+  const weekNum = parseInt(data.week, 10);
+  if (isNaN(weekNum) || weekNum < 1) {
+    throw new Error("Invalid week number.");
+  }
+
+  const weekSheet = getSheetByNames(ss, ["Week"]);
+  if (!weekSheet) {
+    throw new Error('Could not find a "Week" tab in the spreadsheet.');
+  }
+
+  const cell = weekSheet.getRange("A2");
+  const currentVal = String(cell.getValue() || "").trim();
+  const prefix = currentVal.replace(/\s*\d+.*$/, "").trim() || "Week";
+  const nextLabel = `${prefix} ${weekNum}`;
+  cell.setValue(nextLabel);
+
+  return {
+    status: "success",
+    action: "setCurrentWeek",
+    week: weekNum,
+    label: nextLabel,
+  };
+}
+
+function handleAddRosterPlayer(ss, data) {
+  const rosterSheet = getSheetByNames(ss, ["Roster"]);
+  if (!rosterSheet) {
+    throw new Error('Could not find a "Roster" tab in the spreadsheet.');
+  }
+
+  const teamId = String(data.teamId || "").trim();
+  const teamName = String(data.teamName || "").trim() || teamId;
+  const playerName = String(data.playerName || "").trim();
+  const handicap = Number(data.handicap);
+
+  if (!teamId || !playerName || isNaN(handicap)) {
+    throw new Error("Missing teamId, playerName, or numeric handicap.");
+  }
+
+  // Remove selected teammate before adding new player
+  const removeNames = Array.isArray(data.removePlayerNames)
+    ? data.removePlayerNames
+    : data.removePlayerName
+      ? [data.removePlayerName]
+      : [];
+  const removeSet = new Set(
+    removeNames
+      .map((n) =>
+        String(n || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase(),
+      )
+      .filter(Boolean),
+  );
+
+  if (removeSet.size > 0 && rosterSheet.getLastRow() >= 2) {
+    const existingRows = rosterSheet
+      .getRange(2, 1, rosterSheet.getLastRow() - 1, 3)
+      .getValues();
+    const targetTeamIdLower = teamId.toLowerCase();
+    const targetTeamNameLower = teamName.toLowerCase();
+
+    for (let i = existingRows.length - 1; i >= 0; i--) {
+      const rowTeamId = String(existingRows[i][0] || "")
+        .trim()
+        .toLowerCase();
+      const rowTeamName = String(existingRows[i][1] || "")
+        .trim()
+        .toLowerCase();
+      const rowPlayer = String(existingRows[i][2] || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      const isSameTeam =
+        rowTeamId === targetTeamIdLower ||
+        (targetTeamNameLower && rowTeamName === targetTeamNameLower);
+
+      if (isSameTeam && removeSet.has(rowPlayer)) {
+        rosterSheet.deleteRow(i + 2);
+      }
+    }
+  }
+
+  // Prevent duplicate player names in Roster
+  const lastRow = rosterSheet.getLastRow();
+  if (lastRow >= 2) {
+    const existingNames = rosterSheet
+      .getRange(2, 3, lastRow - 1, 1)
+      .getValues();
+    const duplicate = existingNames.some(
+      (r) =>
+        String(r[0] || "")
+          .trim()
+          .toLowerCase() === playerName.toLowerCase(),
+    );
+    if (duplicate) {
+      throw new Error(`Player "${playerName}" is already in the Roster sheet.`);
+    }
+  }
+
+  rosterSheet.appendRow([teamId, teamName, playerName, handicap]);
+  sortRosterByTeamNumber(rosterSheet);
+  ensurePlayerInStatusAndHandicaps(ss, playerName, handicap);
+
+  return {
+    status: "success",
+    action: "addRosterPlayer",
+    teamId: teamId,
+    teamName: teamName,
+    playerName: playerName,
+    handicap: handicap,
+  };
+}
+
+function sortRosterByTeamNumber(rosterSheet) {
+  const lastRow = rosterSheet.getLastRow();
+  if (lastRow < 3) return;
+
+  const lastCol = Math.max(rosterSheet.getLastColumn(), 4);
+  const range = rosterSheet.getRange(2, 1, lastRow - 1, lastCol);
+  const values = range.getValues();
+
+  // Preserve original row index so players
+  // within the same team stay in exact order
+  const indexed = values.map((row, idx) => ({ row: row, index: idx }));
+  indexed.sort((a, b) => {
+    const numIdA = extractTeamNumber(a.row[0]);
+    const numA =
+      numIdA !== Number.MAX_SAFE_INTEGER ? numIdA : extractTeamNumber(a.row[1]);
+
+    const numIdB = extractTeamNumber(b.row[0]);
+    const numB =
+      numIdB !== Number.MAX_SAFE_INTEGER ? numIdB : extractTeamNumber(b.row[1]);
+
+    if (numA !== numB) return numA - numB;
+    return a.index - b.index;
+  });
+
+  range.setValues(indexed.map((item) => item.row));
+}
+
+function handleAddSubPlayer(ss, data) {
+  const subsSheet = getSheetByNames(ss, ["Subs", "Substitutes"]);
+  if (!subsSheet) {
+    throw new Error('Could not find a "Subs" tab in the spreadsheet.');
+  }
+
+  const playerName = String(data.playerName || "").trim();
+  const handicap = Number(data.handicap);
+
+  if (!playerName || isNaN(handicap)) {
+    throw new Error("Missing playerName or numeric handicap.");
+  }
+
+  // Prevent duplicate names in Subs
+  const lastRow = subsSheet.getLastRow();
+  if (lastRow >= 2) {
+    const existingNames = subsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    const duplicate = existingNames.some(
+      (r) =>
+        String(r[0] || "")
+          .trim()
+          .toLowerCase() === playerName.toLowerCase(),
+    );
+    if (duplicate) {
+      throw new Error(
+        `Substitute "${playerName}" is already in the Subs sheet.`,
+      );
+    }
+  }
+
+  subsSheet.appendRow([playerName, handicap]);
+  ensurePlayerInStatusAndHandicaps(ss, playerName, handicap);
+
+  return {
+    status: "success",
+    action: "addSubPlayer",
+    playerName: playerName,
+    handicap: handicap,
+  };
+}
+
+function handleRemoveSubPlayer(ss, data) {
+  const subsSheet = getSheetByNames(ss, ["Subs", "Substitutes"]);
+  if (!subsSheet) {
+    throw new Error('Could not find a "Subs" tab in the spreadsheet.');
+  }
+
+  const playerName = String(data.playerName || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!playerName) {
+    throw new Error("Missing playerName.");
+  }
+
+  const targetLower = playerName.toLowerCase();
+  const lastRow = subsSheet.getLastRow();
+  let removedCount = 0;
+
+  if (lastRow >= 2) {
+    const colA = subsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = colA.length - 1; i >= 0; i--) {
+      const rowName = String(colA[i][0] || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      if (rowName === targetLower) {
+        subsSheet.deleteRow(i + 2);
+        removedCount++;
+      }
+    }
+  }
+
+  return {
+    status: "success",
+    action: "removeSubPlayer",
+    playerName: playerName,
+    removedCount: removedCount,
+  };
+}
+
+function handleGetWeekData(ss, data) {
+  const weekNum = parseWeekNumber(data.week);
+  if (isNaN(weekNum) || weekNum < 1) {
+    throw new Error("Invalid week number.");
+  }
+
+  const scoresSheet = getSheetByNames(ss, ["Scores"]) || ss.getActiveSheet();
+  const values = scoresSheet.getDataRange().getValues();
+  const scoresByKey = new Map();
+  const teamPointsMap = new Map();
+
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    if (parseWeekNumber(row[1]) !== weekNum) continue;
+
+    const teamName = String(row[2] || "").trim();
+    const playerName = String(row[3] || "").trim();
+    if (!teamName) continue;
+
+    const rawTotalPts = row[5];
+    const rawTeamPts = row[6];
+    const hasTotalPts =
+      rawTotalPts !== "" &&
+      rawTotalPts !== null &&
+      rawTotalPts !== undefined &&
+      !isNaN(Number(rawTotalPts));
+    const hasTeamPts =
+      rawTeamPts !== "" &&
+      rawTeamPts !== null &&
+      rawTeamPts !== undefined &&
+      !isNaN(Number(rawTeamPts));
+
+    const totalPoints = hasTotalPts ? Number(rawTotalPts) : null;
+    const teamPoints = hasTeamPts ? Number(rawTeamPts) : null;
+
+    if (totalPoints !== null && teamPoints !== null) {
+      teamPointsMap.set(teamName.toLowerCase(), {
+        week: weekNum,
+        teamName: teamName,
+        teamPoints: teamPoints,
+        totalPoints: totalPoints,
+      });
+    }
+
+    const rawAdj = row[4];
+    const hasAdj =
+      rawAdj !== "" &&
+      rawAdj !== null &&
+      rawAdj !== undefined &&
+      !isNaN(Number(rawAdj));
+
+    if (playerName && playerName.toLowerCase() !== "no-show" && hasAdj) {
+      const scoreKey = `${teamName.toLowerCase()}::${playerName.toLowerCase()}`;
+      scoresByKey.set(scoreKey, {
+        week: weekNum,
+        teamName: teamName,
+        playerName: playerName,
+        adjGrossTotal: Number(rawAdj),
+        totalPoints: totalPoints,
+        teamPoints: teamPoints,
+      });
+    }
+  }
+
+  return {
+    status: "success",
+    action: "getWeekData",
+    week: weekNum,
+    scores: Array.from(scoresByKey.values()),
+    teamPoints: Array.from(teamPointsMap.values()),
+  };
+}
+
+function handleUpsertPlayerScore(ss, data) {
+  const weekNum = parseWeekNumber(data.week);
+  const teamName = String(data.teamName || data.teamId || "").trim();
+  const playerName = String(data.playerName || "").trim();
+  const adjGrossTotal = Number(data.adjGrossTotal);
+
+  if (
+    isNaN(weekNum) ||
+    weekNum < 1 ||
+    !teamName ||
+    !playerName ||
+    isNaN(adjGrossTotal)
+  ) {
+    throw new Error(
+      "Missing or invalid week, teamName, playerName, or adjGrossTotal.",
+    );
+  }
+
+  const scoresSheet = getSheetByNames(ss, ["Scores"]) || ss.getActiveSheet();
+  const values = scoresSheet.getDataRange().getValues();
+  const targetTeamLower = teamName.toLowerCase();
+  const targetPlayerLower = playerName.toLowerCase();
+
+  let matchedRowNum = -1;
+  let existingTeamTotalPts = "";
+  let existingTeamPts = "";
+
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    if (parseWeekNumber(row[1]) !== weekNum) continue;
+    const rowTeam = String(row[2] || "")
+      .trim()
+      .toLowerCase();
+    if (rowTeam !== targetTeamLower) continue;
+
+    if (
+      existingTeamTotalPts === "" &&
+      row[5] !== "" &&
+      row[5] !== null &&
+      row[5] !== undefined
+    ) {
+      existingTeamTotalPts = row[5];
+    }
+    if (
+      existingTeamPts === "" &&
+      row[6] !== "" &&
+      row[6] !== null &&
+      row[6] !== undefined
+    ) {
+      existingTeamPts = row[6];
+    }
+
+    const rowPlayer = String(row[3] || "")
+      .trim()
+      .toLowerCase();
+    if (rowPlayer === targetPlayerLower) {
+      matchedRowNum = i + 1;
+    }
+  }
+
+  if (matchedRowNum !== -1) {
+    scoresSheet.getRange(matchedRowNum, 5).setValue(adjGrossTotal);
+  } else {
+    scoresSheet.appendRow([
+      new Date(),
+      weekNum,
+      teamName,
+      playerName,
+      adjGrossTotal,
+      existingTeamTotalPts,
+      existingTeamPts,
+      "Admin",
+    ]);
+  }
+
+  // Sync into Handicaps only if a column
+  // for this week already exists
+  syncPlayerScoreToHandicapsIfWeekExists(
+    ss,
+    weekNum,
+    playerName,
+    adjGrossTotal,
+  );
+
+  return {
+    status: "success",
+    action: "upsertPlayerScore",
+    week: weekNum,
+    teamName: teamName,
+    playerName: playerName,
+    adjGrossTotal: adjGrossTotal,
+    updatedExisting: matchedRowNum !== -1,
+  };
+}
+
+function handleUpdateTeamPoints(ss, data) {
+  const weekNum = parseWeekNumber(data.week);
+  const teamName = String(data.teamName || data.teamId || "").trim();
+  const teamPoints = Number(data.teamPoints);
+  const totalPoints = Number(data.totalPoints);
+
+  if (
+    isNaN(weekNum) ||
+    weekNum < 1 ||
+    !teamName ||
+    isNaN(teamPoints) ||
+    isNaN(totalPoints)
+  ) {
+    throw new Error(
+      "Missing or invalid week, teamName, teamPoints, or totalPoints.",
+    );
+  }
+
+  const scoresSheet = getSheetByNames(ss, ["Scores"]) || ss.getActiveSheet();
+  const wasAlreadyTallied = isWeekAlreadyTallied(ss, scoresSheet, weekNum);
+  const values = scoresSheet.getDataRange().getValues();
+  const targetTeamLower = teamName.toLowerCase();
+
+  let oldTeamPoints = 0;
+  let oldTotalPoints = 0;
+  let foundOldPoints = false;
+  const matchedRowNums = [];
+
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    if (parseWeekNumber(row[1]) !== weekNum) continue;
+    const rowTeam = String(row[2] || "")
+      .trim()
+      .toLowerCase();
+    if (rowTeam !== targetTeamLower) continue;
+
+    matchedRowNums.push(i + 1);
+    if (!foundOldPoints && row[5] !== "" && row[6] !== "") {
+      const prevTot = Number(row[5]);
+      const prevTp = Number(row[6]);
+      if (!isNaN(prevTot) && !isNaN(prevTp)) {
+        oldTotalPoints = prevTot;
+        oldTeamPoints = prevTp;
+        foundOldPoints = true;
+      }
+    }
+  }
+
+  if (matchedRowNums.length > 0) {
+    for (let k = 0; k < matchedRowNums.length; k++) {
+      scoresSheet
+        .getRange(matchedRowNums[k], 6, 1, 2)
+        .setValues([[totalPoints, teamPoints]]);
+    }
+  } else {
+    scoresSheet.appendRow([
+      new Date(),
+      weekNum,
+      teamName,
+      "No-Show",
+      "",
+      totalPoints,
+      teamPoints,
+      "Admin",
+    ]);
+  }
+
+  // Only adjust cumulative "Points" tab
+  // if week was already tallied into it
+  if (wasAlreadyTallied) {
+    adjustTeamPointsTabDelta(
+      ss,
+      "Points",
+      teamName,
+      teamPoints - oldTeamPoints,
+      totalPoints - oldTotalPoints,
+    );
+  }
+
+  return {
+    status: "success",
+    action: "updateTeamPoints",
+    week: weekNum,
+    teamName: teamName,
+    teamPoints: teamPoints,
+    totalPoints: totalPoints,
+    updatedRows: matchedRowNums.length,
+  };
+}
+
+function syncPlayerScoreToHandicapsIfWeekExists(
+  ss,
+  weekNum,
+  playerName,
+  adjGrossTotal,
+) {
+  const hcpSheet = getSheetByNames(ss, ["Handicaps"]);
+  if (!hcpSheet) return;
+
+  const lastRow = hcpSheet.getLastRow();
+  const lastCol = hcpSheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 3) return;
+
+  const headers = hcpSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  let targetCol = -1;
+  for (let c = 2; c < headers.length; c++) {
+    if (parseWeekNumber(headers[c]) === weekNum) {
+      targetCol = c + 1;
+      break;
+    }
+  }
+  if (targetCol === -1) return;
+
+  const players = hcpSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const targetLower = playerName.toLowerCase();
+  for (let i = 0; i < players.length; i++) {
+    if (
+      String(players[i][0] || "")
+        .trim()
+        .toLowerCase() === targetLower
+    ) {
+      hcpSheet.getRange(i + 2, targetCol).setValue(adjGrossTotal);
+      break;
+    }
+  }
+}
+
+function isWeekAlreadyTallied(ss, scoresSheet, weekNum) {
+  const hcpSheet = getSheetByNames(ss, ["Handicaps"]);
+  if (hcpSheet && hcpSheet.getLastColumn() >= 3) {
+    const headers = hcpSheet
+      .getRange(1, 1, 1, hcpSheet.getLastColumn())
+      .getValues()[0];
+    for (let c = 2; c < headers.length; c++) {
+      if (parseWeekNumber(headers[c]) === weekNum) {
+        return true;
+      }
+    }
+  }
+
+  const weekRows = getRowsForWeek(scoresSheet, weekNum);
+  return getDistinctTeamsInWeekRows(weekRows).length >= 8;
+}
+
+function adjustTeamPointsTabDelta(
+  ss,
+  tabName,
+  teamName,
+  deltaTeamPts,
+  deltaTotalPts,
+) {
+  if (deltaTeamPts === 0 && deltaTotalPts === 0) return;
+
+  const tpSheet = getSheetByNames(ss, [tabName]);
+  if (!tpSheet) return;
+
+  const lastRow = tpSheet.getLastRow();
+  if (lastRow < 2) return;
+
+  const range = tpSheet.getRange(2, 1, lastRow - 1, 3);
+  const values = range.getValues();
+  const targetLower = teamName.toLowerCase();
+
+  for (let i = 0; i < values.length; i++) {
+    if (
+      String(values[i][0] || "")
+        .trim()
+        .toLowerCase() === targetLower
+    ) {
+      values[i][1] = (Number(values[i][1]) || 0) + deltaTeamPts;
+      values[i][2] = (Number(values[i][2]) || 0) + deltaTotalPts;
+      range.setValues(values);
+      return;
+    }
+  }
+}
+
+function ensurePlayerInStatusAndHandicaps(ss, playerName, handicap) {
+  const lower = playerName.toLowerCase();
+
+  // Add to Status tab if not already listed
+  const statusSheet = getSheetByNames(ss, ["Status"]);
+  if (statusSheet) {
+    const lastRow = statusSheet.getLastRow();
+    let existsInStatus = false;
+    if (lastRow >= 2) {
+      const colA = statusSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      existsInStatus = colA.some(
+        (r) =>
+          String(r[0] || "")
+            .trim()
+            .toLowerCase() === lower,
+      );
+    }
+    if (!existsInStatus) {
+      const nextRow = Math.max(lastRow + 1, 2);
+      statusSheet.getRange(nextRow, 1).setValue(playerName);
+    }
+  }
+
+  // Add to Handicaps tab Column
+  // if player is not already listed
+  const hcpSheet = getSheetByNames(ss, ["Handicaps"]);
+  if (hcpSheet) {
+    const lastRow = hcpSheet.getLastRow();
+    let existsInHcp = false;
+    if (lastRow >= 2) {
+      const colA = hcpSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      existsInHcp = colA.some(
+        (r) =>
+          String(r[0] || "")
+            .trim()
+            .toLowerCase() === lower,
+      );
+    }
+    if (!existsInHcp) {
+      const nextRow = Math.max(lastRow + 1, 2);
+      hcpSheet.getRange(nextRow, 1, 1, 2).setValues([[playerName, handicap]]);
+    }
+  }
+}
+
+function updateTeamPointsTab(ss, tabName, weekRows) {
+  const tpSheet = ss.getSheetByName(tabName);
+  if (!tpSheet) return;
+
+  // Map each team's weekly Points and Total Points
+  const weeklyMap = new Map();
+  weekRows.forEach((r) => {
+    const teamKey = String(r[2] || "")
+      .trim()
+      .toLowerCase();
+    const totalPts = Number(r[5]);
+    const teamPts = Number(r[6]);
+    if (
+      teamKey &&
+      !weeklyMap.has(teamKey) &&
+      !isNaN(totalPts) &&
+      !isNaN(teamPts)
+    ) {
+      weeklyMap.set(teamKey, { teamPts: teamPts, totalPts: totalPts });
+    }
+  });
+
+  const lastRow = tpSheet.getLastRow();
+  if (lastRow < 2) return;
+
+  // Columns: A = Team (0), B = Points (1), C = Total Points (2)
+  const range = tpSheet.getRange(2, 1, lastRow - 1, 3);
+  const values = range.getValues();
+
+  for (let i = 0; i < values.length; i++) {
+    const rowTeamKey = String(values[i][0] || "")
+      .trim()
+      .toLowerCase();
+    if (weeklyMap.has(rowTeamKey)) {
+      const add = weeklyMap.get(rowTeamKey);
+      const currentMatchPts = Number(values[i][1]) || 0;
+      const currentTotalPts = Number(values[i][2]) || 0;
+      values[i][1] = currentMatchPts + add.teamPts;
+      values[i][2] = currentTotalPts + add.totalPts;
+    }
+  }
+
+  range.setValues(values);
+}
+
+function updateHandicapsTab(ss, tabName, week, weekRows) {
+  const hcpSheet = ss.getSheetByName(tabName);
+  if (!hcpSheet) return;
+
+  const lastRow = hcpSheet.getLastRow();
+  if (lastRow < 2) return;
+
+  // Build lookup of player name (lowercase)
+  // -> numeric score for this week
+  const playerScoreMap = new Map();
+  weekRows.forEach((r) => {
+    const playerName = String(r[3] || "").trim();
+    const rawScore = r[4];
+    if (
+      playerName &&
+      playerName.toLowerCase() !== "no-show" &&
+      rawScore !== "" &&
+      rawScore !== null &&
+      rawScore !== undefined &&
+      !isNaN(Number(rawScore))
+    ) {
+      playerScoreMap.set(playerName.toLowerCase(), Number(rawScore));
+    }
+  });
+
+  // Col 1 = Player, Col 2 = Handicap, Col 3+ = weekly scores
+  const lastCol = hcpSheet.getLastColumn();
+  let targetCol = Math.max(3, lastCol + 1);
+
+  if (lastCol === 3) {
+    const col3Data = hcpSheet.getRange(2, 3, lastRow - 1, 1).getValues();
+    const hasAnyScore = col3Data.some(
+      (cell) => cell[0] !== "" && cell[0] !== null,
+    );
+    if (!hasAnyScore) {
+      targetCol = 3;
+    }
+  }
+
+  hcpSheet.getRange(1, targetCol).setValue(`Week ${week}`);
+
+  const playerValues = hcpSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const newColValues = playerValues.map((row) => {
+    const key = String(row[0] || "")
+      .trim()
+      .toLowerCase();
+    return [playerScoreMap.has(key) ? playerScoreMap.get(key) : ""];
+  });
+
+  hcpSheet.getRange(2, targetCol, lastRow - 1, 1).setValues(newColValues);
+}
+
+function advanceWeekTab(ss, tabName) {
+  const weekSheet = ss.getSheetByName(tabName);
+  if (!weekSheet) return;
+
+  const cell = weekSheet.getRange("A2");
+  const currentVal = String(cell.getValue() || "").trim();
+  const match = currentVal.match(/(\d+)/);
+  if (!match) return;
+
+  const nextWeekNum = parseInt(match[1], 10) + 1;
+  const prefix = currentVal.replace(/\s*\d+.*$/, "").trim() || "Week";
+  cell.setValue(`${prefix} ${nextWeekNum}`);
+}
+
+function calcTeamPoints(totalPoints) {
+  if (totalPoints === "" || totalPoints === null || totalPoints === undefined) {
+    return "";
+  }
+  const tp = Number(totalPoints);
+  if (isNaN(tp)) return "";
+
+  if (tp < 18) return 0;
+  if (tp === 18) return 1;
+  if (tp > 18 && tp < 26) return 2;
+  if (tp > 25) return 3;
+  return "";
+}
+
+function extractTeamNumber(teamLabel) {
+  const match = String(teamLabel || "").match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function sortRowsByTeamNumber(rows) {
+  return rows.slice().sort((a, b) => {
+    const teamA = String(a[2] || "").trim();
+    const teamB = String(b[2] || "").trim();
+    const numA = extractTeamNumber(teamA);
+    const numB = extractTeamNumber(teamB);
+    if (numA !== numB) return numA - numB;
+    return teamA.localeCompare(teamB);
+  });
+}
+
+function getRowsForWeek(sheet, week) {
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const targetWeekNum = parseWeekNumber(week);
+  const targetWeekStr = String(week).trim();
+  const rows = [];
+
+  for (let i = 1; i < values.length; i++) {
+    const rowWeekNum = parseWeekNumber(values[i][1]);
+    const matches =
+      !isNaN(targetWeekNum) && !isNaN(rowWeekNum)
+        ? rowWeekNum === targetWeekNum
+        : String(values[i][1]).trim() === targetWeekStr;
+    if (matches) {
+      rows.push(values[i]);
+    }
+  }
+  return rows;
+}
+
+function getDistinctTeamsInWeekRows(weekRows) {
+  const teams = new Set();
+  weekRows.forEach((r) => {
+    const team = String(r[2] || "").trim();
+    if (team) {
+      teams.add(team);
+    }
+  });
+  return Array.from(teams);
+}
+
+function getRecipientEmails(ss, tabName, headerName) {
+  const emailSheet = ss.getSheetByName(tabName);
+  if (!emailSheet) return [];
+
+  const values = emailSheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const headers = values[0].map((h) => String(h).trim().toLowerCase());
+  const emailColIndex = headers.indexOf(
+    String(headerName).trim().toLowerCase(),
+  );
+  if (emailColIndex === -1) return [];
+
+  const emails = [];
+  for (let i = 1; i < values.length; i++) {
+    const val = String(values[i][emailColIndex] || "").trim();
+    if (val && val.includes("@")) {
+      emails.push(val);
+    }
+  }
+
+  return Array.from(new Set(emails));
+}
+
+function formatScoreLines(rows) {
+  return sortRowsByTeamNumber(rows).map((r) => {
+    const team = String(r[2] || "").trim();
+    const player = String(r[3] || "").trim();
+    const rawScore = r[4];
+    const hasScore =
+      rawScore !== "" && rawScore !== null && rawScore !== undefined;
+    const scoreText = hasScore ? `Adj Gross ${rawScore}` : "No-Show";
+    const totalPts = r[5] !== "" && r[5] !== null ? r[5] : "-";
+    const teamPts = r[6] !== "" && r[6] !== null ? r[6] : "-";
+    return `${team} | ${player} | ${scoreText} | Match Pts: ${totalPts} | Team Pts: ${teamPts}`;
+  });
+}
+
+function sendSubmissionEmail(recipients, week, rows, timestamp, submittedBy) {
+  const subject = `Monday League - Week ${week} Score Submission`;
+  const lines = formatScoreLines(rows);
+  const body = [
+    `Week ${week} match scores submitted${submittedBy ? ` by ${submittedBy}` : ""}.`,
+    `Time: ${timestamp.toString()}`,
+    "",
+    ...lines,
+  ].join("\n");
+
+  MailApp.sendEmail(recipients.join(","), subject, body);
+}
+
+function sendFullWeekEmail(recipients, week, weekRows, timestamp) {
+  const subject = `Monday League - Week ${week} Final Results (All 8 Teams)`;
+  const lines = formatScoreLines(weekRows);
+  const body = [
+    `All 8 teams have reported for Week ${week}.`,
+    `Completed: ${timestamp.toString()}`,
+    "",
+    ...lines,
+  ].join("\n");
+
+  MailApp.sendEmail(recipients.join(","), subject, body);
+}
