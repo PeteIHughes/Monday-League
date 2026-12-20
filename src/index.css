@@ -17,8 +17,11 @@
   --blue-50: #f0f6ff;
 
   --green-700: #15803d;
+  --green-600: #16a34a;
   --green-800: #166534;
   --green-100: #dcfce7;
+  --green-50: #f2fcf5;
+  --green-25: #f7fef9;
   --green-200: #bbf7d0;
 
   --red-600: #dc2626;
@@ -76,15 +79,41 @@ body {
 
 button,
 select,
-input {
+input,
+textarea {
   font-family: inherit;
 }
 
 button:focus-visible,
-select:focus-visible,
-input:focus-visible {
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
   outline: 3px solid var(--blue-600);
   outline-offset: 2px;
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+input:not([type='checkbox']):not([type='radio']):not(:disabled):hover,
+select:not(:disabled):hover,
+textarea:not(:disabled):hover {
+  border-color: var(--green-600);
+  background-color: var(--green-25);
+}
+
+input:not([type='checkbox']):not([type='radio']):not(:disabled):focus,
+input:not([type='checkbox']):not([type='radio']):not(:disabled):focus-visible,
+select:not(:disabled):focus,
+select:not(:disabled):focus-visible,
+textarea:not(:disabled):focus,
+textarea:not(:disabled):focus-visible {
+  outline: none;
+  border-color: var(--green-600);
+  background-color: var(--green-50);
+  box-shadow: inset 0 0 0 1px var(--green-600);
 }
 
 .tone-over {

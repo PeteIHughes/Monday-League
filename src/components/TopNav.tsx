@@ -17,10 +17,11 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'match', fullLabel: 'Match Setup', shortLabel: 'Match', mobilePrimary: true },
   { id: 'card', fullLabel: 'Scorecard', shortLabel: 'Card', mobilePrimary: true },
-  { id: 'hole', fullLabel: 'Hole Entry', shortLabel: 'Hole', mobilePrimary: true },
-  { id: 'summary', fullLabel: 'Summary', shortLabel: 'Summary', mobilePrimary: true },
+  { id: 'hole', fullLabel: 'Hole Scores', shortLabel: 'Hole', mobilePrimary: true },
+  { id: 'summary', fullLabel: 'Match Summary', shortLabel: 'Summary', mobilePrimary: true },
   { id: 'standings', fullLabel: 'Standings', shortLabel: 'Standings' },
-  { id: 'absence', fullLabel: 'Player Status', shortLabel: 'Status' },
+  { id: 'handicaps', fullLabel: 'Handicaps', shortLabel: 'Handicaps' },
+  { id: 'absence', fullLabel: 'Absences', shortLabel: 'Absences' },
   { id: 'admin', fullLabel: 'Admin', shortLabel: 'Admin' },
 ];
 

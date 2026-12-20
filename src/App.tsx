@@ -4,6 +4,7 @@ import { AdminPage } from './components/AdminPage';
 import { AdminPasswordDialog } from './components/AdminPasswordDialog';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ExportDialog } from './components/ExportDialog';
+import { HandicapsPage } from './components/HandicapsPage';
 import { HoleEntryPage } from './components/HoleEntryPage';
 import { MatchSetupPage } from './components/MatchSetupPage';
 import { ScorecardPage } from './components/ScorecardPage';
@@ -24,10 +25,11 @@ import {
   saveCurrentWeekToSheet,
   savePlayerStatusToSheet,
   saveWeekScheduleToSheet,
-  USE_LIVE_SHEETS,
+  sendWeeklyEmailToSheet,
   verifyAdminPassword,
 } from './data/leagueData';
 import type {
+  AdminFeedback,
   AdminPlayerScoreEntry,
   AdminTeamPointsEntry,
   PageId,
@@ -49,7 +51,7 @@ import {
   applySubRemoval,
   applyTeamPointsToScoreEntries,
   applyWeekScheduleUpdate,
-  findScheduledOpponentTeamId,
+  findScheduledOpponentTeamName,
   getWeekScheduleEntry,
   mergeAdminScoreEntry,
   mergeAdminTeamPointsEntry,
@@ -74,8 +76,10 @@ import {
   createEmptyScoresMap,
 } from './utils/storage';
 
-type ConfirmMode = 'all' | 'scores' | null;
+type ConfirmMode = 'all' | 'scores' | 'hole' | null;
 type ExportMode = 'match' | 'noshow';
+
+const FEEDBACK_AUTO_DISMISS_MS = 4000;
 
 export default function App() {
   const [teams, setTeams] = useState<Team[]>([]);
@@ -86,9 +90,7 @@ export default function App() {
   const [handicaps, setHandicaps] = useState<PlayerHandicapEntry[]>([]);
   const [pointsSource, setPointsSource] = useState<'live' | 'unavailable'>('unavailable');
   const [handicapsSource, setHandicapsSource] = useState<'live' | 'unavailable'>('unavailable');
-  const [isWeekLoading, setIsWeekLoading] = useState<boolean>(
-    USE_LIVE_SHEETS && Boolean(CONFIG_CSV_URL)
-  );
+  const [isWeekLoading, setIsWeekLoading] = useState<boolean>(Boolean(CONFIG_CSV_URL));
   const [playerStatuses, setPlayerStatuses] = useState<PlayerStatusRecord[]>([]);
   const [isSavingStatus, setIsSavingStatus] = useState(false);
   const [statusSaveFeedback, setStatusSaveFeedback] = useState<{
@@ -126,10 +128,8 @@ export default function App() {
   const [isSavingScore, setIsSavingScore] = useState(false);
   const [isSavingTeamPoints, setIsSavingTeamPoints] = useState(false);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
-  const [adminFeedback, setAdminFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
+  const [isSendingWeeklyEmail, setIsSendingWeeklyEmail] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState<AdminFeedback | null>(null);
 
   const refreshSeqRef = useRef(0);
   const playerStatusesRef = useRef<PlayerStatusRecord[]>([]);
@@ -139,7 +139,6 @@ export default function App() {
   const recentAdminWeekRef = useRef<{ week: number; expiresAt: number } | null>(null);
   const recentRosterMutationsRef = useRef<
     Array<{
-      teamId: string;
       teamName: string;
       playerName: string;
       handicap: number;
@@ -204,7 +203,7 @@ export default function App() {
         );
       }
 
-      if (USE_LIVE_SHEETS && CONFIG_CSV_URL) {
+      if (CONFIG_CSV_URL) {
         setIsWeekLoading(true);
       }
       try {
@@ -216,7 +215,6 @@ export default function App() {
           for (const mutation of recentRosterMutationsRef.current) {
             nextTeams = applyRosterAddition(
               nextTeams,
-              mutation.teamId,
               mutation.teamName,
               mutation.playerName,
               mutation.handicap,
@@ -332,11 +330,42 @@ export default function App() {
             }
           }
 
+          const hasEnteredScores = Object.values(nextScores).some((arr) =>
+            arr.some((v) => v !== null)
+          );
+
+          if (effectiveWeek !== null && scheduledEntry && !hasEnteredScores) {
+            if (!nextTeamA.teamName && nextTeamB.teamName) {
+              nextTeamB = createDefaultTeamSetup('');
+              changed = true;
+            } else if (nextTeamA.teamName && scheduledEntry.matchups.length > 0) {
+              const expectedOpponent =
+                findScheduledOpponentTeamName(
+                  nextSchedule,
+                  effectiveWeek,
+                  nextTeamA.teamName,
+                  nextTeams
+                ) ?? '';
+              if (nextTeamB.teamName !== expectedOpponent) {
+                nextTeamB = createDefaultTeamSetup(expectedOpponent);
+                if (expectedOpponent && effectiveAbsentSet.size > 0) {
+                  const synced = applyAbsentPlayersToMatchState(
+                    nextTeamA,
+                    nextTeamB,
+                    nextTeams,
+                    effectiveAbsentSet,
+                    nextScores
+                  );
+                  nextTeamB = synced.teamB;
+                  nextScores = synced.scores;
+                }
+                changed = true;
+              }
+            }
+          }
+
           let nextCourseId = prev.courseId;
           if (scheduledCourse && effectiveWeek !== null) {
-            const hasEnteredScores = Object.values(nextScores).some((arr) =>
-              arr.some((v) => v !== null)
-            );
             if (
               !prev.courseId ||
               (autoCourseWeekRef.current !== effectiveWeek && !hasEnteredScores)
@@ -375,19 +404,44 @@ export default function App() {
     };
   }, [refreshLeagueData]);
 
+  // Auto-dismiss green success banners after a few seconds
+  useEffect(() => {
+    if (!exportStatus?.ok) return;
+    const timer = window.setTimeout(() => {
+      setExportStatus(null);
+    }, FEEDBACK_AUTO_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [exportStatus]);
+
+  useEffect(() => {
+    if (!statusSaveFeedback?.ok) return;
+    const timer = window.setTimeout(() => {
+      setStatusSaveFeedback(null);
+    }, FEEDBACK_AUTO_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [statusSaveFeedback]);
+
+  useEffect(() => {
+    if (!adminFeedback?.ok) return;
+    const timer = window.setTimeout(() => {
+      setAdminFeedback(null);
+    }, FEEDBACK_AUTO_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [adminFeedback]);
+
   const selectedCourse = useMemo(
     () => COURSES.find((c) => c.id === state.courseId) ?? null,
     [state.courseId]
   );
 
   const teamAInfo = useMemo(
-    () => teams.find((t) => t.id === state.teamA.teamId) ?? null,
-    [teams, state.teamA.teamId]
+    () => teams.find((t) => t.name === state.teamA.teamName) ?? null,
+    [teams, state.teamA.teamName]
   );
 
   const teamBInfo = useMemo(
-    () => teams.find((t) => t.id === state.teamB.teamId) ?? null,
-    [teams, state.teamB.teamId]
+    () => teams.find((t) => t.name === state.teamB.teamName) ?? null,
+    [teams, state.teamB.teamName]
   );
 
   const teamAPlayers = useMemo(
@@ -494,7 +548,7 @@ export default function App() {
             let nextScores = prev.scores;
             let changed = false;
             const clearSide = (side: TeamSide, setup: typeof prev.teamA) => {
-              const team = teams.find((t) => t.id === setup.teamId);
+              const team = teams.find((t) => t.name === setup.teamName);
               if (!team) return setup;
               const nextSlots: [typeof setup.slots[0], typeof setup.slots[1]] = [
                 { ...setup.slots[0] },
@@ -595,7 +649,11 @@ export default function App() {
     setAdminFeedback(null);
     try {
       const result = await saveCurrentWeekToSheet(nextWeek);
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'week',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         recentAdminWeekRef.current = {
           week: nextWeek,
@@ -612,7 +670,6 @@ export default function App() {
   };
 
   const handleAdminAddPlayer = async (
-    teamId: string,
     teamName: string,
     playerName: string,
     handicap: number,
@@ -622,16 +679,18 @@ export default function App() {
     setAdminFeedback(null);
     try {
       const result = await addRosterPlayerToSheet({
-        teamId,
         teamName,
         playerName,
         handicap,
         ...(removePlayerNames.length > 0 ? { removePlayerNames } : {}),
       });
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'players',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         recentRosterMutationsRef.current.push({
-          teamId,
           teamName,
           playerName,
           handicap,
@@ -641,7 +700,6 @@ export default function App() {
         setTeams((prev) =>
           applyRosterAddition(
             prev,
-            teamId,
             teamName,
             playerName,
             handicap,
@@ -675,7 +733,11 @@ export default function App() {
         playerName,
         handicap,
       });
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'subs',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         recentSubMutationsRef.current.push({
           type: 'add',
@@ -698,7 +760,11 @@ export default function App() {
     setAdminFeedback(null);
     try {
       const result = await removeSubPlayerFromSheet(playerName);
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'subs',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         recentSubMutationsRef.current.push({
           type: 'remove',
@@ -722,6 +788,7 @@ export default function App() {
       const result = await loadAdminWeekData(targetWeek);
       if (!result.ok) {
         setAdminFeedback({
+          section: 'scores',
           ok: false,
           message: result.message || `Failed to load Week ${targetWeek} data.`,
         });
@@ -742,6 +809,7 @@ export default function App() {
         return next;
       });
       setAdminFeedback({
+        section: 'scores',
         ok: true,
         message: `Loaded Week ${targetWeek}: ${result.playerScores.length} player score${result.playerScores.length === 1 ? '' : 's'} and ${result.teamPoints.length} team point record${result.teamPoints.length === 1 ? '' : 's'}.`,
       });
@@ -753,7 +821,6 @@ export default function App() {
 
   const handleAdminSavePlayerScore = async (
     targetWeek: number,
-    teamId: string,
     teamName: string,
     playerName: string,
     adjGrossTotal: number
@@ -763,12 +830,15 @@ export default function App() {
     try {
       const result = await saveAdminPlayerScoreToSheet({
         week: targetWeek,
-        teamId,
         teamName,
         playerName,
         adjGrossTotal,
       });
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'scores',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         setAdminWeekScores((prev) =>
           mergeAdminScoreEntry(prev, {
@@ -791,7 +861,6 @@ export default function App() {
 
   const handleAdminSaveTeamPoints = async (
     targetWeek: number,
-    teamId: string,
     teamName: string,
     teamPoints: number,
     totalPoints: number
@@ -801,12 +870,15 @@ export default function App() {
     try {
       const result = await saveAdminTeamPointsToSheet({
         week: targetWeek,
-        teamId,
         teamName,
         teamPoints,
         totalPoints,
       });
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'scores',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         setAdminWeekTeamPoints((prev) =>
           mergeAdminTeamPointsEntry(prev, {
@@ -843,7 +915,11 @@ export default function App() {
     setAdminFeedback(null);
     try {
       const result = await saveWeekScheduleToSheet(targetWeek, matchups, options);
-      setAdminFeedback({ ok: result.ok, message: result.message });
+      setAdminFeedback({
+        section: 'schedule',
+        ok: result.ok,
+        message: result.message,
+      });
       if (result.ok) {
         recentScheduleMutationsRef.current.push({
           week: targetWeek,
@@ -873,6 +949,22 @@ export default function App() {
     }
   };
 
+  const handleAdminSendWeeklyEmail = async (): Promise<boolean> => {
+    setIsSendingWeeklyEmail(true);
+    setAdminFeedback(null);
+    try {
+      const result = await sendWeeklyEmailToSheet(week);
+      setAdminFeedback({
+        section: 'email',
+        ok: result.ok,
+        message: result.message,
+      });
+      return result.ok;
+    } finally {
+      setIsSendingWeeklyEmail(false);
+    }
+  };
+
   // Course Change: wipe all entered hole scores and reset active hole to Hole 1 (index 0)
   const handleCourseChange = (courseId: string) => {
     autoCourseWeekRef.current = week;
@@ -884,9 +976,9 @@ export default function App() {
     }));
   };
 
-  const buildInitialTeamSetup = (pickedTeamId: string) => {
-    const pickedTeam = teams.find((t) => t.id === pickedTeamId) ?? null;
-    const setup = createDefaultTeamSetup(pickedTeamId);
+  const buildInitialTeamSetup = (pickedTeamName: string) => {
+    const pickedTeam = teams.find((t) => t.name === pickedTeamName) ?? null;
+    const setup = createDefaultTeamSetup(pickedTeamName);
     if (pickedTeam) {
       setup.slots[0].isNoShow = pickedTeam.players[0]
         ? absentNames.has(pickedTeam.players[0].name.toLowerCase())
@@ -898,61 +990,31 @@ export default function App() {
     return setup;
   };
 
-  // Team Change: wipe all hole scores for both player slots on the changed team,
-  // pre-check No-Show if a player is marked absent for the current week,
-  // and when Team A is picked, automatically copy the scheduled opponent into Team B.
-  const handleTeamChange = (side: TeamSide, teamId: string) => {
-    const initialSetup = buildInitialTeamSetup(teamId);
+  // Team Change: only Team A is user-selectable. Selecting Team A automatically
+  // assigns its scheduled opponent to Team B (or clears Team B if unscheduled/cleared)
+  // and wipes all hole scores for both teams.
+  const handleTeamChange = (side: TeamSide, teamName: string) => {
+    if (side !== 'A') return;
+    const initialSetup = buildInitialTeamSetup(teamName);
+    const scheduledOpponentName = teamName
+      ? findScheduledOpponentTeamName(schedule, week, teamName, teams)
+      : null;
+    const opponentSetup = scheduledOpponentName
+      ? buildInitialTeamSetup(scheduledOpponentName)
+      : createDefaultTeamSetup('');
 
-    if (side === 'A') {
-      const scheduledOpponentId = teamId
-        ? findScheduledOpponentTeamId(schedule, week, teamId, teams)
-        : null;
-      const opponentSetup = scheduledOpponentId
-        ? buildInitialTeamSetup(scheduledOpponentId)
-        : null;
-
-      setState((prev) => {
-        if (opponentSetup) {
-          return {
-            ...prev,
-            teamA: initialSetup,
-            teamB: opponentSetup,
-            scores: {
-              ...prev.scores,
-              A0: createEmptyHoleScores(),
-              A1: createEmptyHoleScores(),
-              B0: createEmptyHoleScores(),
-              B1: createEmptyHoleScores(),
-            },
-          };
-        }
-        if (teamId && teamId === prev.teamB.teamId) return prev;
-        return {
-          ...prev,
-          teamA: initialSetup,
-          scores: {
-            ...prev.scores,
-            A0: createEmptyHoleScores(),
-            A1: createEmptyHoleScores(),
-          },
-        };
-      });
-      return;
-    }
-
-    setState((prev) => {
-      if (teamId && teamId === prev.teamA.teamId) return prev;
-      return {
-        ...prev,
-        teamB: initialSetup,
-        scores: {
-          ...prev.scores,
-          B0: createEmptyHoleScores(),
-          B1: createEmptyHoleScores(),
-        },
-      };
-    });
+    setState((prev) => ({
+      ...prev,
+      teamA: initialSetup,
+      teamB: opponentSetup,
+      scores: {
+        ...prev.scores,
+        A0: createEmptyHoleScores(),
+        A1: createEmptyHoleScores(),
+        B0: createEmptyHoleScores(),
+        B1: createEmptyHoleScores(),
+      },
+    }));
   };
 
   // Individual Player/Sub Attendance Change: wipe hole scores ONLY for that slot.
@@ -963,8 +1025,8 @@ export default function App() {
     isNoShow: boolean
   ) => {
     const slotKey = `${side}${slotIndex}` as SlotKey;
-    const selectedTeamId = side === 'A' ? state.teamA.teamId : state.teamB.teamId;
-    const targetTeam = teams.find((t) => t.id === selectedTeamId) ?? null;
+    const selectedTeamName = side === 'A' ? state.teamA.teamName : state.teamB.teamName;
+    const targetTeam = teams.find((t) => t.name === selectedTeamName) ?? null;
     const regularPlayer = targetTeam?.players[slotIndex] ?? null;
 
     setState((prev) => {
@@ -1121,6 +1183,21 @@ export default function App() {
         scores: createEmptyScoresMap(),
         activeHole: 0,
       }));
+    } else if (confirmMode === 'hole') {
+      setState((prev) => {
+        const holeIdx = prev.activeHole;
+        const clearHoleSlot = (arr: (number | null)[]) =>
+          arr.map((val, idx) => (idx === holeIdx ? null : val));
+        return {
+          ...prev,
+          scores: {
+            A0: clearHoleSlot(prev.scores.A0),
+            A1: clearHoleSlot(prev.scores.A1),
+            B0: clearHoleSlot(prev.scores.B0),
+            B1: clearHoleSlot(prev.scores.B1),
+          },
+        };
+      });
     }
     setExportStatus(null);
     setConfirmMode(null);
@@ -1188,9 +1265,9 @@ export default function App() {
       <TopNav activePage={state.page} onNavigate={handleNavigate} />
 
       <main className="app-main">
-        {exportStatus && (
+        {exportStatus && state.page !== 'hole' && state.page !== 'card' && (
           <div
-            role="status"
+            role={exportStatus.ok ? 'status' : 'alert'}
             className={`export-banner ${
               exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
             }`}
@@ -1248,11 +1325,14 @@ export default function App() {
             onClearRequest={() => setConfirmMode('scores')}
             onExport={handleOpenExportDialog}
             isExporting={isExporting}
+            exportStatus={exportStatus}
+            onDismissExportStatus={() => setExportStatus(null)}
           />
         )}
 
         {state.page === 'hole' && (
           <HoleEntryPage
+            week={week}
             course={selectedCourse}
             activeHole={state.activeHole}
             teamAInfo={teamAInfo}
@@ -1264,11 +1344,13 @@ export default function App() {
               setState((prev) => ({ ...prev, activeHole: holeIndex }))
             }
             onScoreChange={handleScoreChange}
-            onClearRequest={() => setConfirmMode('scores')}
+            onClearRequest={() => setConfirmMode('hole')}
             onGoSetup={() => handleNavigate('match')}
             onGoScorecard={() => handleNavigate('card')}
             onExport={handleOpenExportDialog}
             isExporting={isExporting}
+            exportStatus={exportStatus}
+            onDismissExportStatus={() => setExportStatus(null)}
           />
         )}
 
@@ -1281,7 +1363,6 @@ export default function App() {
             teamAPlayers={teamAPlayers}
             teamBPlayers={teamBPlayers}
             scores={state.scores}
-            onClearRequest={() => setConfirmMode('scores')}
             onGoSetup={() => handleNavigate('match')}
           />
         )}
@@ -1291,12 +1372,19 @@ export default function App() {
             week={week}
             isLoading={isWeekLoading}
             teams={teams}
-            subs={subs}
             standings={standings}
-            handicaps={handicaps}
             pointsSource={pointsSource}
+          />
+        )}
+
+        {state.page === 'handicaps' && (
+          <HandicapsPage
+            week={week}
+            isLoading={isWeekLoading}
+            teams={teams}
+            subs={subs}
+            handicaps={handicaps}
             handicapsSource={handicapsSource}
-            onRefresh={() => void refreshLeagueData({ preserveRecentSaves: false })}
           />
         )}
 
@@ -1332,6 +1420,7 @@ export default function App() {
             isSavingScore={isSavingScore}
             isSavingTeamPoints={isSavingTeamPoints}
             isSavingSchedule={isSavingSchedule}
+            isSendingWeeklyEmail={isSendingWeeklyEmail}
             feedback={adminFeedback}
             onUpdateWeek={handleAdminUpdateWeek}
             onAddPlayer={handleAdminAddPlayer}
@@ -1341,6 +1430,7 @@ export default function App() {
             onSavePlayerScore={handleAdminSavePlayerScore}
             onSaveTeamPoints={handleAdminSaveTeamPoints}
             onSaveWeekSchedule={handleAdminSaveWeekSchedule}
+            onSendWeeklyEmail={handleAdminSendWeeklyEmail}
             onRefresh={() => void refreshLeagueData({ preserveRecentSaves: false })}
             onLockAdmin={handleLockAdmin}
           />
@@ -1362,13 +1452,27 @@ export default function App() {
 
       <ConfirmDialog
         open={confirmMode !== null}
-        title={confirmMode === 'all' ? 'Reset Match Setup?' : 'Clear Entered Scores?'}
+        title={
+          confirmMode === 'all'
+            ? 'Reset Match Setup?'
+            : confirmMode === 'hole'
+              ? `Clear Hole ${state.activeHole + 1} Scores?`
+              : 'Clear Entered Scores?'
+        }
         message={
           confirmMode === 'all'
             ? 'This will reset course, team selections and all entered scores.'
-            : 'This will wipe all entered hole scores across all 9 holes and reset the active hole to Hole 1.'
+            : confirmMode === 'hole'
+              ? `This will wipe all entered scores for Hole ${state.activeHole + 1} across all players.`
+              : 'This will wipe all entered hole scores across all 9 holes and reset the active hole to Hole 1.'
         }
-        confirmLabel={confirmMode === 'all' ? 'Reset All' : 'Clear Scores'}
+        confirmLabel={
+          confirmMode === 'all'
+            ? 'Reset All'
+            : confirmMode === 'hole'
+              ? 'Clear Hole'
+              : 'Clear Scores'
+        }
         onConfirm={handleConfirmClear}
         onCancel={() => setConfirmMode(null)}
       />

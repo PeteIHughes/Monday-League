@@ -1,58 +1,15 @@
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.headerRow {
+.titleGroup {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px 10px;
 }
 
-.pageTitle {
-  margin: 0;
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: var(--blue-950);
-  letter-spacing: -0.02em;
-}
-
-.matchContext {
-  font-size: 0.9rem;
+.holesScoredMeta {
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-secondary);
-}
-
-.emptyCard {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 24px 16px;
-  text-align: center;
-  color: var(--text-secondary);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.primaryBtn {
-  min-height: 46px;
-  padding: 0 20px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  background-color: var(--green-700);
-  color: #ffffff;
-  font-size: 0.95rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.primaryBtn:hover {
-  background-color: var(--green-800);
+  font-variant-numeric: tabular-nums;
 }
 
 .scoreboardCard {
@@ -117,17 +74,6 @@
   font-weight: 700;
   color: var(--text-muted);
   padding: 0 2px;
-}
-
-.scoreboardFooter {
-  display: flex;
-  justify-content: center;
-  text-align: center;
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 10px;
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: var(--text-secondary);
 }
 
 .card {
@@ -435,26 +381,4 @@
   .subDetail {
     font-size: 0.71rem;
   }
-}
-
-.actionsBar {
-  display: flex;
-  justify-content: flex-start;
-  padding-top: 4px;
-}
-
-.clearBtn {
-  min-height: 46px;
-  padding: 0 20px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 0.94rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.clearBtn:hover {
-  background-color: var(--blue-50);
 }

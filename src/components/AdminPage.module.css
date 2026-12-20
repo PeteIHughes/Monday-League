@@ -1,63 +1,3 @@
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.headerRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.pageTitle {
-  margin: 0;
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: var(--blue-950);
-  letter-spacing: -0.02em;
-}
-
-.headerActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.weekMeta {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--text-secondary);
-  margin-right: 4px;
-}
-
-.secondaryBtn,
-.lockBtn {
-  min-height: 38px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--blue-900);
-  font-size: 0.84rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.secondaryBtn:hover:not(:disabled),
-.lockBtn:hover:not(:disabled) {
-  background-color: var(--blue-50);
-}
-
-.secondaryBtn:disabled,
-.lockBtn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 .card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -75,26 +15,24 @@
   }
 }
 
-.cardHeadingRow {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cardHeading {
-  margin: 0;
-  font-size: 1.02rem;
-  font-weight: 700;
-  color: var(--blue-900);
-}
-
 .metaText {
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.sectionDescription {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.weeklyEmailActions {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .formsGrid {
@@ -177,46 +115,12 @@
   justify-content: flex-end;
 }
 
-.primaryBtn,
-.saveBtn {
+.formActionBtn {
   width: 100%;
-  min-height: 46px;
-  padding: 0 20px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  color: #ffffff;
-  font-size: 0.95rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 150ms ease;
-}
-
-.primaryBtn {
-  background-color: var(--blue-800);
-}
-
-.primaryBtn:hover:not(:disabled) {
-  background-color: var(--blue-900);
-}
-
-.saveBtn {
-  background-color: var(--green-700);
-}
-
-.saveBtn:hover:not(:disabled) {
-  background-color: var(--green-800);
-}
-
-.primaryBtn:disabled,
-.saveBtn:disabled {
-  opacity: 0.52;
-  cursor: not-allowed;
 }
 
 @media (min-width: 560px) {
-  .primaryBtn,
-  .saveBtn {
+  .formActionBtn {
     width: auto;
     min-width: 150px;
   }

@@ -1,7 +1,7 @@
 function handleSetPlayerStatus(ss, data) {
-  const statusSheet = getSheetByNames(ss, ["Status"]);
-  if (!statusSheet) {
-    throw new Error('Could not find a "Status" tab in the spreadsheet.');
+  const absencesSheet = getSheetByNames(ss, ["Absences"]);
+  if (!absencesSheet) {
+    throw new Error('Could not find an "Absences" tab in the spreadsheet.');
   }
 
   const playerName = String(data.playerName || "").trim();
@@ -20,29 +20,30 @@ function handleSetPlayerStatus(ss, data) {
       ? "Absent"
       : "";
 
-  const lastRow = Math.max(statusSheet.getLastRow(), 1);
-  const lastCol = Math.max(statusSheet.getLastColumn(), 2);
-  const headers = statusSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const lastRow = Math.max(absencesSheet.getLastRow(), 1);
+  const lastCol = Math.max(absencesSheet.getLastColumn(), 2);
+  const headers = absencesSheet.getRange(1, 1, 1, lastCol).getValues()[0];
 
-  // Find matching player row
+  // Find matching player row (Col A = Name, auto-populated from Roster & Subs)
+  const targetLower = playerName.replace(/\s+/g, " ").trim().toLowerCase();
   let targetRow = -1;
   if (lastRow >= 2) {
-    const colA = statusSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    const colA = absencesSheet.getRange(2, 1, lastRow - 1, 1).getValues();
     for (let i = 0; i < colA.length; i++) {
-      if (
-        String(colA[i][0] || "")
-          .trim()
-          .toLowerCase() === playerName.toLowerCase()
-      ) {
+      const rowLower = String(colA[i][0] || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      if (rowLower === targetLower) {
         targetRow = i + 2;
         break;
       }
     }
   }
   if (targetRow === -1) {
-    targetRow = statusSheet.getLastRow() + 1;
-    if (targetRow < 2) targetRow = 2;
-    statusSheet.getRange(targetRow, 1).setValue(playerName);
+    throw new Error(
+      `Player "${playerName}" was not found in the Absences sheet. Add them to Roster or Subs first.`,
+    );
   }
 
   // Find target week column (e.g. "Week 5")
@@ -59,7 +60,7 @@ function handleSetPlayerStatus(ss, data) {
     // Create Week column if it doesn't exist yet
     if (targetCol === -1) {
       targetCol = headers.length + 1;
-      statusSheet.getRange(1, targetCol).setValue(`Week ${targetWeek}`);
+      absencesSheet.getRange(1, targetCol).setValue(`Week ${targetWeek}`);
     }
   } else {
     for (let c = 1; c < headers.length; c++) {
@@ -77,7 +78,7 @@ function handleSetPlayerStatus(ss, data) {
     }
   }
 
-  statusSheet.getRange(targetRow, targetCol).setValue(cellValue);
+  absencesSheet.getRange(targetRow, targetCol).setValue(cellValue);
 
   return {
     status: "success",

@@ -1,5 +1,7 @@
 import { type SubmitEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AdminFeedback,
+  AdminFeedbackSection,
   AdminPlayerScoreEntry,
   AdminTeamPointsEntry,
   Course,
@@ -19,6 +21,8 @@ import {
   resolveCourseFromSchedule,
   validateWeekMatchups,
 } from '../utils/admin';
+import { formatTeamLabel } from '../utils/uiHelpers';
+import shared from './shared.module.css';
 import styles from './AdminPage.module.css';
 import { AdminReplacePlayerDialog } from './AdminReplacePlayerDialog';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -40,10 +44,10 @@ interface AdminPageProps {
   isSavingScore: boolean;
   isSavingTeamPoints: boolean;
   isSavingSchedule: boolean;
-  feedback: { ok: boolean; message: string } | null;
+  isSendingWeeklyEmail: boolean;
+  feedback: AdminFeedback | null;
   onUpdateWeek: (nextWeek: number) => Promise<boolean>;
   onAddPlayer: (
-    teamId: string,
     teamName: string,
     playerName: string,
     handicap: number,
@@ -54,14 +58,12 @@ interface AdminPageProps {
   onLoadWeekData: (week: number) => Promise<boolean>;
   onSavePlayerScore: (
     week: number,
-    teamId: string,
     teamName: string,
     playerName: string,
     adjGrossTotal: number
   ) => Promise<boolean>;
   onSaveTeamPoints: (
     week: number,
-    teamId: string,
     teamName: string,
     teamPoints: number,
     totalPoints: number
@@ -71,12 +73,12 @@ interface AdminPageProps {
     matchups: ScheduleMatchup[],
     options: { date: string; course: string }
   ) => Promise<boolean>;
+  onSendWeeklyEmail: () => Promise<boolean>;
   onRefresh: () => void;
   onLockAdmin: () => void;
 }
 
 interface PendingRosterReplacement {
-  teamId: string;
   teamName: string;
   existingPlayers: Player[];
   newPlayerName: string;
@@ -105,6 +107,7 @@ export function AdminPage({
   isSavingScore,
   isSavingTeamPoints,
   isSavingSchedule,
+  isSendingWeeklyEmail,
   feedback,
   onUpdateWeek,
   onAddPlayer,
@@ -114,12 +117,13 @@ export function AdminPage({
   onSavePlayerScore,
   onSaveTeamPoints,
   onSaveWeekSchedule,
+  onSendWeeklyEmail,
   onRefresh,
   onLockAdmin,
 }: AdminPageProps) {
   const [selectedWeek, setSelectedWeek] = useState<number>(week ?? 1);
-  const [selectedTeamId, setSelectedTeamId] = useState<string>(
-    teams[0]?.id ?? NEW_TEAM_VALUE
+  const [selectedTeamName, setSelectedTeamName] = useState<string>(
+    teams[0]?.name ?? NEW_TEAM_VALUE
   );
   const [newTeamName, setNewTeamName] = useState('');
   const [playerName, setPlayerName] = useState('');
@@ -132,10 +136,11 @@ export function AdminPage({
   const [subHandicap, setSubHandicap] = useState('');
   const [subError, setSubError] = useState<string | null>(null);
   const [pendingSubDelete, setPendingSubDelete] = useState<Player | null>(null);
+  const [confirmEmailOpen, setConfirmEmailOpen] = useState(false);
 
   const [selectedScoreWeek, setSelectedScoreWeek] = useState<number>(week ?? 1);
   const [loadedScoreWeeks, setLoadedScoreWeeks] = useState<number[]>([]);
-  const [scoreTeamId, setScoreTeamId] = useState<string>(teams[0]?.id ?? '');
+  const [scoreTeamName, setScoreTeamName] = useState<string>(teams[0]?.name ?? '');
   const [scorePlayerSelection, setScorePlayerSelection] = useState<string>(
     teams[0]?.players[0]?.name ?? CUSTOM_PLAYER_VALUE
   );
@@ -143,7 +148,7 @@ export function AdminPage({
   const [scoreValue, setScoreValue] = useState('');
   const [scoreFormError, setScoreFormError] = useState<string | null>(null);
 
-  const [pointsTeamId, setPointsTeamId] = useState<string>(teams[0]?.id ?? '');
+  const [pointsTeamName, setPointsTeamName] = useState<string>(teams[0]?.name ?? '');
   const [teamPointsValue, setTeamPointsValue] = useState('');
   const [totalPointsValue, setTotalPointsValue] = useState('');
   const [pointsFormError, setPointsFormError] = useState<string | null>(null);
@@ -157,14 +162,14 @@ export function AdminPage({
     return resolveCourseFromSchedule(raw, courses)?.name ?? raw;
   });
   const [matchupDrafts, setMatchupDrafts] = useState<
-    Array<{ teamAId: string; teamBId: string }>
+    Array<{ teamAName: string; teamBName: string }>
   >(() => {
     const pairs = getWeekSchedulePairs(schedule, week ?? 1, teams);
     if (pairs.length > 0) return pairs;
     const defaultRows = Math.max(1, Math.floor(teams.length / 2));
     return Array.from({ length: defaultRows }, () => ({
-      teamAId: '',
-      teamBId: '',
+      teamAName: '',
+      teamBName: '',
     }));
   });
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -196,7 +201,7 @@ export function AdminPage({
     } else {
       const defaultRows = Math.max(1, Math.floor(teams.length / 2));
       setMatchupDrafts(
-        Array.from({ length: defaultRows }, () => ({ teamAId: '', teamBId: '' }))
+        Array.from({ length: defaultRows }, () => ({ teamAName: '', teamBName: '' }))
       );
     }
     setScheduleError(null);
@@ -204,21 +209,21 @@ export function AdminPage({
 
   useEffect(() => {
     if (
-      selectedTeamId !== NEW_TEAM_VALUE &&
-      !teams.some((t) => t.id === selectedTeamId)
+      selectedTeamName !== NEW_TEAM_VALUE &&
+      !teams.some((t) => t.name === selectedTeamName)
     ) {
-      setSelectedTeamId(teams[0]?.id ?? NEW_TEAM_VALUE);
+      setSelectedTeamName(teams[0]?.name ?? NEW_TEAM_VALUE);
     }
-  }, [teams, selectedTeamId]);
+  }, [teams, selectedTeamName]);
 
   useEffect(() => {
-    if (teams.length > 0 && !teams.some((t) => t.id === scoreTeamId)) {
-      setScoreTeamId(teams[0].id);
+    if (teams.length > 0 && !teams.some((t) => t.name === scoreTeamName)) {
+      setScoreTeamName(teams[0].name);
     }
-    if (teams.length > 0 && !teams.some((t) => t.id === pointsTeamId)) {
-      setPointsTeamId(teams[0].id);
+    if (teams.length > 0 && !teams.some((t) => t.name === pointsTeamName)) {
+      setPointsTeamName(teams[0].name);
     }
-  }, [teams, scoreTeamId, pointsTeamId]);
+  }, [teams, scoreTeamName, pointsTeamName]);
 
   const nextTeamSuggestion = useMemo(() => getNextTeamSuggestion(teams), [teams]);
 
@@ -239,13 +244,13 @@ export function AdminPage({
   );
 
   const scoreTeam = useMemo(
-    () => teams.find((t) => t.id === scoreTeamId) ?? null,
-    [teams, scoreTeamId]
+    () => teams.find((t) => t.name === scoreTeamName) ?? null,
+    [teams, scoreTeamName]
   );
 
   const pointsTeam = useMemo(
-    () => teams.find((t) => t.id === pointsTeamId) ?? null,
-    [teams, pointsTeamId]
+    () => teams.find((t) => t.name === pointsTeamName) ?? null,
+    [teams, pointsTeamName]
   );
 
   const weekScoresList = useMemo(
@@ -359,7 +364,14 @@ export function AdminPage({
     isLoadingWeekData ||
     isSavingScore ||
     isSavingTeamPoints ||
-    isSavingSchedule;
+    isSavingSchedule ||
+    isSendingWeeklyEmail;
+
+  const handleConfirmSendWeeklyEmail = async () => {
+    if (isBusy) return;
+    setConfirmEmailOpen(false);
+    await onSendWeeklyEmail();
+  };
 
   const handleWeekSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -382,9 +394,9 @@ export function AdminPage({
       !playerHandicap.trim() ||
       Number.isNaN(parsedHcp) ||
       parsedHcp < 0 ||
-      parsedHcp > 54
+      parsedHcp > 24
     ) {
-      setPlayerError('Please enter a valid handicap (0 to 54).');
+      setPlayerError('Please enter a valid handicap (0 to 24).');
       return;
     }
 
@@ -393,21 +405,18 @@ export function AdminPage({
       return;
     }
 
-    let resolvedTeamId = selectedTeamId;
     let resolvedTeamName = '';
     let existingPlayers: Player[] = [];
-    const isNewTeam = selectedTeamId === NEW_TEAM_VALUE;
+    const isNewTeam = selectedTeamName === NEW_TEAM_VALUE;
 
     if (isNewTeam) {
-      resolvedTeamId = nextTeamSuggestion.teamId;
       resolvedTeamName = newTeamName.trim() || nextTeamSuggestion.teamName;
     } else {
-      const matched = teams.find((t) => t.id === selectedTeamId);
+      const matched = teams.find((t) => t.name === selectedTeamName);
       if (!matched) {
         setPlayerError('Please select a valid team.');
         return;
       }
-      resolvedTeamId = matched.id;
       resolvedTeamName = matched.name;
       existingPlayers = matched.players;
     }
@@ -416,7 +425,6 @@ export function AdminPage({
     const requiredRemovalCount = getRequiredRemovalCount(existingPlayers.length);
     if (requiredRemovalCount > 0) {
       setPendingReplacement({
-        teamId: resolvedTeamId,
         teamName: resolvedTeamName,
         existingPlayers,
         newPlayerName: cleanName,
@@ -428,7 +436,6 @@ export function AdminPage({
     }
 
     const saved = await onAddPlayer(
-      resolvedTeamId,
       resolvedTeamName,
       cleanName,
       parsedHcp
@@ -438,7 +445,7 @@ export function AdminPage({
       setPlayerHandicap('');
       if (isNewTeam) {
         setNewTeamName('');
-        setSelectedTeamId(resolvedTeamId);
+        setSelectedTeamName(resolvedTeamName);
       }
     }
   };
@@ -446,7 +453,6 @@ export function AdminPage({
   const handleConfirmRosterReplacement = async (removePlayerNames: string[]) => {
     if (!pendingReplacement || isBusy) return;
     const saved = await onAddPlayer(
-      pendingReplacement.teamId,
       pendingReplacement.teamName,
       pendingReplacement.newPlayerName,
       pendingReplacement.newPlayerHandicap,
@@ -481,9 +487,9 @@ export function AdminPage({
       !subHandicap.trim() ||
       Number.isNaN(parsedHcp) ||
       parsedHcp < 0 ||
-      parsedHcp > 54
+      parsedHcp > 24
     ) {
-      setSubError('Please enter a valid handicap (0 to 54).');
+      setSubError('Please enter a valid handicap (0 to 24).');
       return;
     }
 
@@ -546,7 +552,6 @@ export function AdminPage({
     setScoreFormError(null);
     const saved = await onSavePlayerScore(
       selectedScoreWeek,
-      scoreTeam.id,
       scoreTeam.name,
       resolvedPlayerName,
       parsedScore
@@ -593,7 +598,6 @@ export function AdminPage({
     setPointsFormError(null);
     await onSaveTeamPoints(
       selectedScoreWeek,
-      pointsTeam.id,
       pointsTeam.name,
       parsedTeamPts,
       parsedTotalPts
@@ -606,7 +610,7 @@ export function AdminPage({
       (t) => t.name.trim().toLowerCase() === entry.teamName.trim().toLowerCase()
     );
     if (matchedTeam) {
-      setScoreTeamId(matchedTeam.id);
+      setScoreTeamName(matchedTeam.name);
     }
     setCustomScorePlayerName('');
     setScorePlayerSelection(entry.playerName);
@@ -619,7 +623,7 @@ export function AdminPage({
       (t) => t.name.trim().toLowerCase() === entry.teamName.trim().toLowerCase()
     );
     if (matchedTeam) {
-      setPointsTeamId(matchedTeam.id);
+      setPointsTeamName(matchedTeam.name);
     }
     setTeamPointsValue(String(entry.teamPoints));
     setTotalPointsValue(String(entry.totalPoints));
@@ -637,9 +641,9 @@ export function AdminPage({
 
     const formattedMatchups: ScheduleMatchup[] = [];
     for (const pair of matchupDrafts) {
-      if (!pair.teamAId && !pair.teamBId) continue;
-      const teamA = teams.find((t) => t.id === pair.teamAId);
-      const teamB = teams.find((t) => t.id === pair.teamBId);
+      if (!pair.teamAName && !pair.teamBName) continue;
+      const teamA = teams.find((t) => t.name === pair.teamAName);
+      const teamB = teams.find((t) => t.name === pair.teamBName);
       if (!teamA || !teamB) {
         setScheduleError('Each matchup must have valid teams selected.');
         return;
@@ -659,7 +663,7 @@ export function AdminPage({
 
   const isSelectedWeekLoaded = loadedScoreWeeks.includes(selectedScoreWeek);
   const configuredMatchupCount = matchupDrafts.filter(
-    (m) => m.teamAId && m.teamBId
+    (m) => m.teamAName && m.teamBName
   ).length;
   const hasCustomScheduleCourse = Boolean(
     scheduleCourse.trim() &&
@@ -668,12 +672,24 @@ export function AdminPage({
       )
   );
 
+  const renderSectionFeedback = (section: AdminFeedbackSection) => {
+    if (!feedback || feedback.section !== section) return null;
+    return (
+      <p
+        role={feedback.ok ? 'status' : 'alert'}
+        className={feedback.ok ? styles.feedbackOk : styles.feedbackErr}
+      >
+        {feedback.message}
+      </p>
+    );
+  };
+
   return (
-    <div className={styles.page}>
-      <div className={styles.headerRow}>
-        <h1 className={styles.pageTitle}>Admin</h1>
-        <div className={styles.headerActions}>
-          <span className={styles.weekMeta}>
+    <div className={shared.page}>
+      <div className={shared.headerRow}>
+        <h1 className={shared.pageTitle}>Admin</h1>
+        <div className={shared.headerMetaGroup}>
+          <span className={shared.weekMeta}>
             {isLoading
               ? 'Loading...'
               : week !== null
@@ -683,7 +699,7 @@ export function AdminPage({
           <button
             id="admin-refresh-btn"
             type="button"
-            className={styles.secondaryBtn}
+            className={shared.headerBtn}
             disabled={isLoading || isBusy}
             onClick={onRefresh}
           >
@@ -692,7 +708,7 @@ export function AdminPage({
           <button
             id="admin-lock-btn"
             type="button"
-            className={styles.lockBtn}
+            className={shared.headerBtn}
             disabled={isBusy}
             onClick={onLockAdmin}
           >
@@ -701,28 +717,282 @@ export function AdminPage({
         </div>
       </div>
 
-      {feedback && (
-        <p
-          role="status"
-          className={feedback.ok ? styles.feedbackOk : styles.feedbackErr}
-        >
-          {feedback.message}
+      <section className={styles.card} aria-label="Send Weekly eMail">
+        <div className={shared.cardHeadingRow}>
+          <h2 className={shared.cardHeading}>Send Weekly eMail</h2>
+          <span className={styles.metaText}>
+            {week !== null ? `Week ${week}` : 'Week Unavailable'}
+          </span>
+        </div>
+
+        {renderSectionFeedback('email')}
+
+        <p className={styles.sectionDescription}>
+          This will generate and send the weekly eMail to all players containing the
+          matchups for the current week, any reported absences, the list of players
+          with current handicaps, and the team points.
         </p>
-      )}
+
+        <div className={styles.weeklyEmailActions}>
+          <button
+            id="admin-send-weekly-email-btn"
+            type="button"
+            className={`${shared.primaryBtn} ${styles.formActionBtn}`}
+            disabled={isBusy || week === null}
+            onClick={() => setConfirmEmailOpen(true)}
+          >
+            {isSendingWeeklyEmail ? 'Sending eMail...' : 'Send Weekly eMail'}
+          </button>
+        </div>
+      </section>
+
+      <div className={styles.formsGrid}>
+        <section className={styles.card} aria-label="Substitutes">
+          <div className={shared.cardHeadingRow}>
+            <h2 className={shared.cardHeading}>Substitutes</h2>
+            <span className={styles.metaText}>{subs.length} subs</span>
+          </div>
+
+          {renderSectionFeedback('subs')}
+
+          <form onSubmit={handleAddSubSubmit} className={styles.stackForm}>
+            <div className={styles.nameHcpRow}>
+              <div className={styles.field}>
+                <label htmlFor="admin-sub-name" className={styles.label}>
+                  Substitute Name
+                </label>
+                <input
+                  id="admin-sub-name"
+                  type="text"
+                  className={styles.input}
+                  placeholder="e.g. Rory M"
+                  value={subName}
+                  disabled={isBusy}
+                  onChange={(e) => {
+                    setSubError(null);
+                    setSubName(e.target.value);
+                  }}
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="admin-sub-handicap" className={styles.label}>
+                  Handicap
+                </label>
+                <input
+                  id="admin-sub-handicap"
+                  type="number"
+                  min={0}
+                  max={24}
+                  step={1}
+                  inputMode="numeric"
+                  className={styles.input}
+                  placeholder="0–24"
+                  value={subHandicap}
+                  disabled={isBusy}
+                  onChange={(e) => {
+                    setSubError(null);
+                    setSubHandicap(e.target.value);
+                  }}
+                />
+              </div>
+            </div>
+
+            {subError && (
+              <p className={styles.inlineError} role="alert">
+                {subError}
+              </p>
+            )}
+
+            <div className={styles.submitRow}>
+              <button
+                id="admin-add-sub-btn"
+                type="submit"
+                className={`${shared.primaryBtn} ${styles.formActionBtn}`}
+                disabled={isBusy}
+              >
+                {isSavingSub ? 'Adding Sub...' : 'Add Sub'}
+              </button>
+            </div>
+          </form>
+
+          <div className={styles.directoryBlock}>
+            <h3 className={styles.directoryTitle}>Current Substitutes</h3>
+            {subs.length === 0 ? (
+              <p className={styles.emptyText}>No substitutes listed yet.</p>
+            ) : (
+              <ul className={styles.directoryList}>
+                {subs.map((sub) => (
+                  <li key={sub.name} className={styles.directoryRow}>
+                    <span className={styles.directoryKey}>{sub.name}</span>
+                    <div className={styles.subRowActions}>
+                      <span className={styles.directoryValue}>
+                        Hcp {sub.handicap}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.deleteRowBtn}
+                        aria-label={`Delete substitute ${sub.name}`}
+                        disabled={isBusy}
+                        onClick={() => setPendingSubDelete(sub)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        <section className={styles.card} aria-label="Team Players">
+          <div className={shared.cardHeadingRow}>
+            <h2 className={shared.cardHeading}>Team Players</h2>
+            <span className={styles.metaText}>
+              {teams.length} teams · {totalPlayersCount} players
+            </span>
+          </div>
+
+          {renderSectionFeedback('players')}
+
+          <form onSubmit={handleAddPlayerSubmit} className={styles.stackForm}>
+            <div className={styles.field}>
+              <label htmlFor="admin-player-team" className={styles.label}>
+                Team
+              </label>
+              <select
+                id="admin-player-team"
+                className={styles.select}
+                value={selectedTeamName}
+                disabled={isBusy}
+                onChange={(e) => {
+                  setPlayerError(null);
+                  setSelectedTeamName(e.target.value);
+                }}
+              >
+                {teams.map((team) => (
+                  <option key={team.name} value={team.name}>
+                    {formatTeamLabel(team.name)} (
+                    {team.players.map((p) => p.name).join(' & ') || 'Empty'})
+                  </option>
+                ))}
+                <option value={NEW_TEAM_VALUE}>
+                  + New Team ({formatTeamLabel(nextTeamSuggestion.teamName)})
+                </option>
+              </select>
+            </div>
+
+            {selectedTeamName === NEW_TEAM_VALUE && (
+              <div className={styles.field}>
+                <label htmlFor="admin-new-team-name" className={styles.label}>
+                  New Team Name
+                </label>
+                <input
+                  id="admin-new-team-name"
+                  type="text"
+                  className={styles.input}
+                  placeholder={nextTeamSuggestion.teamName}
+                  value={newTeamName}
+                  disabled={isBusy}
+                  onChange={(e) => {
+                    setPlayerError(null);
+                    setNewTeamName(e.target.value);
+                  }}
+                />
+              </div>
+            )}
+
+            <div className={styles.nameHcpRow}>
+              <div className={styles.field}>
+                <label htmlFor="admin-player-name" className={styles.label}>
+                  Player Name
+                </label>
+                <input
+                  id="admin-player-name"
+                  type="text"
+                  className={styles.input}
+                  placeholder="e.g. Tiger W"
+                  value={playerName}
+                  disabled={isBusy}
+                  onChange={(e) => {
+                    setPlayerError(null);
+                    setPlayerName(e.target.value);
+                  }}
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="admin-player-handicap" className={styles.label}>
+                  Handicap
+                </label>
+                <input
+                  id="admin-player-handicap"
+                  type="number"
+                  min={0}
+                  max={24}
+                  step={1}
+                  inputMode="numeric"
+                  className={styles.input}
+                  placeholder="0–24"
+                  value={playerHandicap}
+                  disabled={isBusy}
+                  onChange={(e) => {
+                    setPlayerError(null);
+                    setPlayerHandicap(e.target.value);
+                  }}
+                />
+              </div>
+            </div>
+
+            {playerError && (
+              <p className={styles.inlineError} role="alert">
+                {playerError}
+              </p>
+            )}
+
+            <div className={styles.submitRow}>
+              <button
+                id="admin-add-player-btn"
+                type="submit"
+                className={`${shared.primaryBtn} ${styles.formActionBtn}`}
+                disabled={isBusy}
+              >
+                {isSavingPlayer ? 'Adding Player...' : 'Add Player'}
+              </button>
+            </div>
+          </form>
+
+          <div className={styles.directoryBlock}>
+            <h3 className={styles.directoryTitle}>Current Roster</h3>
+            <ul className={styles.directoryList}>
+              {teams.map((team) => (
+                <li key={team.name} className={styles.directoryRow}>
+                  <span className={styles.directoryKey}>{formatTeamLabel(team.name)}</span>
+                  <span className={styles.directoryValue}>
+                    {team.players
+                      .map((p) => `${p.name} (Hcp ${p.handicap})`)
+                      .join(' · ')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      </div>
 
       <section className={styles.card} aria-label="Change Current Week">
-        <div className={styles.cardHeadingRow}>
-          <h2 className={styles.cardHeading}>Current Week</h2>
+        <div className={shared.cardHeadingRow}>
+          <h2 className={shared.cardHeading}>Current Week</h2>
           <span className={styles.metaText}>
             {week !== null ? `Deployed: Week ${week}` : 'Not set'}
           </span>
         </div>
 
+        {renderSectionFeedback('week')}
+
         <form onSubmit={handleWeekSubmit} className={styles.weekForm}>
           <div className={styles.field}>
-            <label htmlFor="admin-week-select" className={styles.label}>
-              Active League Week
-            </label>
             <select
               id="admin-week-select"
               className={styles.select}
@@ -742,7 +1012,7 @@ export function AdminPage({
           <button
             id="admin-save-week-btn"
             type="submit"
-            className={styles.primaryBtn}
+            className={`${shared.exportBtn} ${styles.formActionBtn}`}
             disabled={isBusy || selectedWeek === week}
           >
             {isSavingWeek ? 'Updating...' : 'Update Week'}
@@ -751,13 +1021,15 @@ export function AdminPage({
       </section>
 
       <section className={styles.card} aria-label="Edit Weekly Matchups">
-        <div className={styles.cardHeadingRow}>
-          <h2 className={styles.cardHeading}>Weekly Matchups</h2>
+        <div className={shared.cardHeadingRow}>
+          <h2 className={shared.cardHeading}>Weekly Matchups</h2>
           <span className={styles.metaText}>
             Week {selectedScheduleWeek} · {configuredMatchupCount} matchup
             {configuredMatchupCount === 1 ? '' : 's'}
           </span>
         </div>
+
+        {renderSectionFeedback('schedule')}
 
         <form onSubmit={handleSaveScheduleSubmit} className={styles.stackForm}>
           <div className={styles.scheduleHeaderControls}>
@@ -835,11 +1107,11 @@ export function AdminPage({
               <button
                 id="admin-add-matchup-btn"
                 type="button"
-                className={styles.secondaryBtn}
+                className={shared.headerBtn}
                 disabled={isBusy}
                 onClick={() => {
                   setScheduleError(null);
-                  setMatchupDrafts((prev) => [...prev, { teamAId: '', teamBId: '' }]);
+                  setMatchupDrafts((prev) => [...prev, { teamAName: '', teamBName: '' }]);
                 }}
               >
                 + Add Matchup
@@ -855,22 +1127,22 @@ export function AdminPage({
                   id={`admin-schedule-row-${idx}-a`}
                   aria-label={`Match ${idx + 1} Team A`}
                   className={styles.select}
-                  value={pair.teamAId}
+                  value={pair.teamAName}
                   disabled={isBusy}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setScheduleError(null);
                     setMatchupDrafts((prev) =>
                       prev.map((item, i) =>
-                        i === idx ? { ...item, teamAId: nextVal } : item
+                        i === idx ? { ...item, teamAName: nextVal } : item
                       )
                     );
                   }}
                 >
                   <option value="">-- Team A --</option>
                   {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.players.map((p) => p.name).join(' & ')})
+                    <option key={t.name} value={t.name}>
+                      {formatTeamLabel(t.name)} ({t.players.map((p) => p.name).join(' & ')})
                     </option>
                   ))}
                 </select>
@@ -881,22 +1153,22 @@ export function AdminPage({
                   id={`admin-schedule-row-${idx}-b`}
                   aria-label={`Match ${idx + 1} Team B`}
                   className={styles.select}
-                  value={pair.teamBId}
+                  value={pair.teamBName}
                   disabled={isBusy}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setScheduleError(null);
                     setMatchupDrafts((prev) =>
                       prev.map((item, i) =>
-                        i === idx ? { ...item, teamBId: nextVal } : item
+                        i === idx ? { ...item, teamBName: nextVal } : item
                       )
                     );
                   }}
                 >
                   <option value="">-- Team B --</option>
                   {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.players.map((p) => p.name).join(' & ')})
+                    <option key={t.name} value={t.name}>
+                      {formatTeamLabel(t.name)} ({t.players.map((p) => p.name).join(' & ')})
                     </option>
                   ))}
                 </select>
@@ -929,7 +1201,7 @@ export function AdminPage({
             <button
               id="admin-save-schedule-btn"
               type="submit"
-              className={styles.saveBtn}
+              className={`${shared.primaryBtn} ${styles.formActionBtn}`}
               disabled={isBusy || teams.length < 2}
             >
               {isSavingSchedule ? 'Saving Matchups...' : 'Save Matchups'}
@@ -939,14 +1211,16 @@ export function AdminPage({
       </section>
 
       <section className={styles.card} aria-label="Modify Weekly Scores and Points">
-        <div className={styles.cardHeadingRow}>
-          <h2 className={styles.cardHeading}>Weekly Scores &amp; Points</h2>
+        <div className={shared.cardHeadingRow}>
+          <h2 className={shared.cardHeading}>Weekly Scores &amp; Points</h2>
           <span className={styles.metaText}>
             {isSelectedWeekLoaded
               ? `Week ${selectedScoreWeek} loaded · ${weekScoresList.length} scores`
               : `Week ${selectedScoreWeek} (Current or previous weeks)`}
           </span>
         </div>
+
+        {renderSectionFeedback('scores')}
 
         <div className={styles.weekActionBar}>
           <div className={styles.field}>
@@ -976,7 +1250,7 @@ export function AdminPage({
           <button
             id="admin-load-week-btn"
             type="button"
-            className={styles.primaryBtn}
+            className={`${shared.exportBtn} ${styles.formActionBtn}`}
             disabled={isBusy}
             onClick={() => {
               void handleLoadSelectedWeek();
@@ -997,16 +1271,16 @@ export function AdminPage({
               <select
                 id="admin-score-team"
                 className={styles.select}
-                value={scoreTeamId}
+                value={scoreTeamName}
                 disabled={isBusy || teams.length === 0}
                 onChange={(e) => {
                   setScoreFormError(null);
-                  setScoreTeamId(e.target.value);
+                  setScoreTeamName(e.target.value);
                 }}
               >
                 {teams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name}
+                  <option key={team.name} value={team.name}>
+                    {formatTeamLabel(team.name)}
                   </option>
                 ))}
               </select>
@@ -1089,7 +1363,7 @@ export function AdminPage({
               <button
                 id="admin-save-score-btn"
                 type="submit"
-                className={styles.saveBtn}
+                className={`${shared.primaryBtn} ${styles.formActionBtn}`}
                 disabled={isBusy || teams.length === 0}
               >
                 {isSavingScore ? 'Saving Score...' : 'Save Score'}
@@ -1098,7 +1372,7 @@ export function AdminPage({
           </form>
 
           <form onSubmit={handleSaveTeamPointsSubmit} className={styles.subPanel}>
-            <h3 className={styles.subPanelHeading}>Modify Team &amp; Total Points</h3>
+            <h3 className={styles.subPanelHeading}>Modify Match &amp; Total Points</h3>
 
             <div className={styles.field}>
               <label htmlFor="admin-points-team" className={styles.label}>
@@ -1107,16 +1381,16 @@ export function AdminPage({
               <select
                 id="admin-points-team"
                 className={styles.select}
-                value={pointsTeamId}
+                value={pointsTeamName}
                 disabled={isBusy || teams.length === 0}
                 onChange={(e) => {
                   setPointsFormError(null);
-                  setPointsTeamId(e.target.value);
+                  setPointsTeamName(e.target.value);
                 }}
               >
                 {teams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name}
+                  <option key={team.name} value={team.name}>
+                    {formatTeamLabel(team.name)}
                   </option>
                 ))}
               </select>
@@ -1178,7 +1452,7 @@ export function AdminPage({
               <button
                 id="admin-save-points-btn"
                 type="submit"
-                className={styles.saveBtn}
+                className={`${shared.primaryBtn} ${styles.formActionBtn}`}
                 disabled={isBusy || teams.length === 0}
               >
                 {isSavingTeamPoints ? 'Saving Points...' : 'Save Points'}
@@ -1207,7 +1481,7 @@ export function AdminPage({
                         key={`${entry.week}-${entry.teamName}`}
                         className={styles.directoryRow}
                       >
-                        <span className={styles.directoryKey}>{entry.teamName}</span>
+                        <span className={styles.directoryKey}>{formatTeamLabel(entry.teamName)}</span>
                         <div className={styles.subRowActions}>
                           <span className={styles.directoryValue}>
                             Team {entry.teamPoints} · Total {entry.totalPoints}
@@ -1215,7 +1489,7 @@ export function AdminPage({
                           <button
                             type="button"
                             className={styles.editRowBtn}
-                            aria-label={`Edit points for ${entry.teamName}`}
+                            aria-label={`Edit points for ${formatTeamLabel(entry.teamName)}`}
                             disabled={isBusy}
                             onClick={() => handleEditRecordedTeamPoints(entry)}
                           >
@@ -1244,7 +1518,7 @@ export function AdminPage({
                         className={styles.directoryRow}
                       >
                         <span className={styles.directoryKey}>
-                          {entry.playerName} ({entry.teamName})
+                          {entry.playerName} ({formatTeamLabel(entry.teamName)})
                         </span>
                         <div className={styles.subRowActions}>
                           <span className={styles.directoryValue}>
@@ -1253,7 +1527,7 @@ export function AdminPage({
                           <button
                             type="button"
                             className={styles.editRowBtn}
-                            aria-label={`Edit score for ${entry.playerName} on ${entry.teamName}`}
+                            aria-label={`Edit score for ${entry.playerName} on ${formatTeamLabel(entry.teamName)}`}
                             disabled={isBusy}
                             onClick={() => handleEditRecordedScore(entry)}
                           >
@@ -1270,240 +1544,9 @@ export function AdminPage({
         )}
       </section>
 
-      <div className={styles.formsGrid}>
-        <section className={styles.card} aria-label="Add Player to Roster">
-          <div className={styles.cardHeadingRow}>
-            <h2 className={styles.cardHeading}>Add Player to Roster</h2>
-            <span className={styles.metaText}>
-              {teams.length} teams · {totalPlayersCount} players
-            </span>
-          </div>
-
-          <form onSubmit={handleAddPlayerSubmit} className={styles.stackForm}>
-            <div className={styles.field}>
-              <label htmlFor="admin-player-team" className={styles.label}>
-                Team
-              </label>
-              <select
-                id="admin-player-team"
-                className={styles.select}
-                value={selectedTeamId}
-                disabled={isBusy}
-                onChange={(e) => {
-                  setPlayerError(null);
-                  setSelectedTeamId(e.target.value);
-                }}
-              >
-                {teams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name} (
-                    {team.players.map((p) => p.name).join(' & ') || 'Empty'})
-                  </option>
-                ))}
-                <option value={NEW_TEAM_VALUE}>
-                  + New Team ({nextTeamSuggestion.teamName})
-                </option>
-              </select>
-            </div>
-
-            {selectedTeamId === NEW_TEAM_VALUE && (
-              <div className={styles.field}>
-                <label htmlFor="admin-new-team-name" className={styles.label}>
-                  New Team Name
-                </label>
-                <input
-                  id="admin-new-team-name"
-                  type="text"
-                  className={styles.input}
-                  placeholder={nextTeamSuggestion.teamName}
-                  value={newTeamName}
-                  disabled={isBusy}
-                  onChange={(e) => {
-                    setPlayerError(null);
-                    setNewTeamName(e.target.value);
-                  }}
-                />
-              </div>
-            )}
-
-            <div className={styles.nameHcpRow}>
-              <div className={styles.field}>
-                <label htmlFor="admin-player-name" className={styles.label}>
-                  Player Name
-                </label>
-                <input
-                  id="admin-player-name"
-                  type="text"
-                  className={styles.input}
-                  placeholder="e.g. Alex P"
-                  value={playerName}
-                  disabled={isBusy}
-                  onChange={(e) => {
-                    setPlayerError(null);
-                    setPlayerName(e.target.value);
-                  }}
-                />
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="admin-player-handicap" className={styles.label}>
-                  Handicap
-                </label>
-                <input
-                  id="admin-player-handicap"
-                  type="number"
-                  min={0}
-                  max={54}
-                  step={1}
-                  inputMode="numeric"
-                  className={styles.input}
-                  placeholder="0–54"
-                  value={playerHandicap}
-                  disabled={isBusy}
-                  onChange={(e) => {
-                    setPlayerError(null);
-                    setPlayerHandicap(e.target.value);
-                  }}
-                />
-              </div>
-            </div>
-
-            {playerError && (
-              <p className={styles.inlineError} role="alert">
-                {playerError}
-              </p>
-            )}
-
-            <div className={styles.submitRow}>
-              <button
-                id="admin-add-player-btn"
-                type="submit"
-                className={styles.saveBtn}
-                disabled={isBusy}
-              >
-                {isSavingPlayer ? 'Adding Player...' : 'Add Player'}
-              </button>
-            </div>
-          </form>
-
-          <div className={styles.directoryBlock}>
-            <h3 className={styles.directoryTitle}>Current Roster</h3>
-            <ul className={styles.directoryList}>
-              {teams.map((team) => (
-                <li key={team.id} className={styles.directoryRow}>
-                  <span className={styles.directoryKey}>{team.name}</span>
-                  <span className={styles.directoryValue}>
-                    {team.players
-                      .map((p) => `${p.name} (Hcp ${p.handicap})`)
-                      .join(' · ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        <section className={styles.card} aria-label="Add Substitute">
-          <div className={styles.cardHeadingRow}>
-            <h2 className={styles.cardHeading}>Add Substitute</h2>
-            <span className={styles.metaText}>{subs.length} subs</span>
-          </div>
-
-          <form onSubmit={handleAddSubSubmit} className={styles.stackForm}>
-            <div className={styles.nameHcpRow}>
-              <div className={styles.field}>
-                <label htmlFor="admin-sub-name" className={styles.label}>
-                  Substitute Name
-                </label>
-                <input
-                  id="admin-sub-name"
-                  type="text"
-                  className={styles.input}
-                  placeholder="e.g. Sammy R"
-                  value={subName}
-                  disabled={isBusy}
-                  onChange={(e) => {
-                    setSubError(null);
-                    setSubName(e.target.value);
-                  }}
-                />
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="admin-sub-handicap" className={styles.label}>
-                  Handicap
-                </label>
-                <input
-                  id="admin-sub-handicap"
-                  type="number"
-                  min={0}
-                  max={54}
-                  step={1}
-                  inputMode="numeric"
-                  className={styles.input}
-                  placeholder="0–54"
-                  value={subHandicap}
-                  disabled={isBusy}
-                  onChange={(e) => {
-                    setSubError(null);
-                    setSubHandicap(e.target.value);
-                  }}
-                />
-              </div>
-            </div>
-
-            {subError && (
-              <p className={styles.inlineError} role="alert">
-                {subError}
-              </p>
-            )}
-
-            <div className={styles.submitRow}>
-              <button
-                id="admin-add-sub-btn"
-                type="submit"
-                className={styles.saveBtn}
-                disabled={isBusy}
-              >
-                {isSavingSub ? 'Adding Sub...' : 'Add Sub'}
-              </button>
-            </div>
-          </form>
-
-          <div className={styles.directoryBlock}>
-            <h3 className={styles.directoryTitle}>Current Substitutes</h3>
-            {subs.length === 0 ? (
-              <p className={styles.emptyText}>No substitutes listed yet.</p>
-            ) : (
-              <ul className={styles.directoryList}>
-                {subs.map((sub) => (
-                  <li key={sub.name} className={styles.directoryRow}>
-                    <span className={styles.directoryKey}>{sub.name}</span>
-                    <div className={styles.subRowActions}>
-                      <span className={styles.directoryValue}>
-                        Hcp {sub.handicap}
-                      </span>
-                      <button
-                        type="button"
-                        className={styles.deleteRowBtn}
-                        aria-label={`Delete substitute ${sub.name}`}
-                        disabled={isBusy}
-                        onClick={() => setPendingSubDelete(sub)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
-      </div>
-
       <AdminReplacePlayerDialog
         open={pendingReplacement !== null}
-        teamName={pendingReplacement?.teamName ?? ''}
+        teamName={formatTeamLabel(pendingReplacement?.teamName ?? '')}
         existingPlayers={pendingReplacement?.existingPlayers ?? []}
         newPlayerName={pendingReplacement?.newPlayerName ?? ''}
         newPlayerHandicap={pendingReplacement?.newPlayerHandicap ?? 0}
@@ -1529,6 +1572,19 @@ export function AdminPage({
         }}
         onCancel={() => {
           if (!isDeletingSub) setPendingSubDelete(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmEmailOpen}
+        title={week !== null ? `Send Week ${week} Weekly eMail?` : 'Send Weekly eMail?'}
+        message="This will send the weekly summary email (matchups, absences, players with current handicaps, and team points) to all players on the eMails sheet."
+        confirmLabel={isSendingWeeklyEmail ? 'Sending...' : 'Send eMail'}
+        onConfirm={() => {
+          void handleConfirmSendWeeklyEmail();
+        }}
+        onCancel={() => {
+          if (!isSendingWeeklyEmail) setConfirmEmailOpen(false);
         }}
       />
     </div>

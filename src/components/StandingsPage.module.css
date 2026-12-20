@@ -1,59 +1,3 @@
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.headerRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.pageTitle {
-  margin: 0;
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: var(--blue-950);
-  letter-spacing: -0.02em;
-}
-
-.headerMetaGroup {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.weekMeta {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.refreshBtn {
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--blue-900);
-  font-size: 0.86rem;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.refreshBtn:hover:not(:disabled) {
-  background-color: var(--blue-50);
-}
-
-.refreshBtn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 .card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -69,21 +13,6 @@
   .card {
     padding: 20px;
   }
-}
-
-.cardHeadingRow {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.cardHeading {
-  margin: 0;
-  font-size: 1.04rem;
-  font-weight: 800;
-  color: var(--blue-900);
 }
 
 .cardSubMeta {
@@ -255,7 +184,11 @@
 }
 
 .sortIndicator {
-  font-size: 0.8em;
+  display: inline-flex;
+  align-items: center;
+  font-size: 1.3em;
+  font-weight: 900;
+  line-height: 1;
   color: var(--blue-700);
 }
 

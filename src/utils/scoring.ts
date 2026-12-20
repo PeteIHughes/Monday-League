@@ -199,7 +199,7 @@ export function resolveTeamActivePlayers(
   teams: Team[],
   subs: Player[]
 ): ActivePlayer[] {
-  const team = teams.find((t) => t.id === teamSetup.teamId);
+  const team = teams.find((t) => t.name === teamSetup.teamName);
   if (!team) return [];
 
   const result: ActivePlayer[] = [];
@@ -212,7 +212,6 @@ export function resolveTeamActivePlayers(
         result.push({
           slotKey,
           side,
-          teamId: team.id,
           teamName: team.name,
           name: regular.name,
           handicap: regular.handicap,
@@ -225,7 +224,6 @@ export function resolveTeamActivePlayers(
         result.push({
           slotKey,
           side,
-          teamId: team.id,
           teamName: team.name,
           name: sub.name,
           handicap: sub.handicap,
@@ -556,8 +554,8 @@ export function areAllPlayersNoShow(
   teamB: TeamSetup,
   teams: Team[]
 ): boolean {
-  const hasTeamA = teams.some((t) => t.id === teamA.teamId);
-  const hasTeamB = teams.some((t) => t.id === teamB.teamId);
+  const hasTeamA = teams.some((t) => t.name === teamA.teamName);
+  const hasTeamB = teams.some((t) => t.name === teamB.teamName);
   if (!hasTeamA || !hasTeamB) return false;
 
   const allSlots = [...teamA.slots, ...teamB.slots];
@@ -625,7 +623,7 @@ export function applyAbsentPlayersToMatchState(
   let nextScores = scores;
 
   const syncSide = (side: TeamSide, setup: TeamSetup): TeamSetup => {
-    const team = teams.find((t) => t.id === setup.teamId);
+    const team = teams.find((t) => t.name === setup.teamName);
     if (!team) return setup;
 
     let sideChanged = false;

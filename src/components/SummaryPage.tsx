@@ -5,7 +5,8 @@ import {
   getLowestMatchHandicap,
   getRelativeHandicap,
 } from '../utils/scoring';
-import { toneClass } from '../utils/uiHelpers';
+import { formatTeamLabel, toneClass } from '../utils/uiHelpers';
+import shared from './shared.module.css';
 import styles from './SummaryPage.module.css';
 
 interface SummaryPageProps {
@@ -16,7 +17,6 @@ interface SummaryPageProps {
   teamAPlayers: ActivePlayer[];
   teamBPlayers: ActivePlayer[];
   scores: ScoresMap;
-  onClearRequest: () => void;
   onGoSetup: () => void;
 }
 
@@ -28,18 +28,17 @@ export function SummaryPage({
   teamAPlayers,
   teamBPlayers,
   scores,
-  onClearRequest,
   onGoSetup,
 }: SummaryPageProps) {
   if (!course) {
     return (
-      <div className={styles.page}>
-        <div className={styles.headerRow}>
-          <h1 className={styles.pageTitle}>Match Summary</h1>
+      <div className={shared.page}>
+        <div className={shared.headerRow}>
+          <h1 className={shared.pageTitle}>Match Summary</h1>
         </div>
-        <div className={styles.emptyCard}>
+        <div className={shared.emptyCard}>
           <span>Select a course on Match Setup to view the match summary.</span>
-          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+          <button type="button" className={shared.primaryBtn} onClick={onGoSetup}>
             Go to Match Setup
           </button>
         </div>
@@ -50,12 +49,13 @@ export function SummaryPage({
   const totalPar = course.pars.reduce((sum, p) => sum + p, 0);
   const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
-  const teamALabel = teamAInfo?.name ?? 'Team A';
-  const teamBLabel = teamBInfo?.name ?? 'Team B';
+  const teamALabel = teamAInfo ? formatTeamLabel(teamAInfo.name) : 'Team A';
+  const teamBLabel = teamBInfo ? formatTeamLabel(teamBInfo.name) : 'Team B';
   const hasTeamAGhost = Boolean(teamAInfo && teamAPlayers.length === 0);
   const hasTeamBGhost = Boolean(teamBInfo && teamBPlayers.length === 0);
   const hasTeamASection = teamAPlayers.length > 0 || hasTeamAGhost;
   const hasTeamBSection = teamBPlayers.length > 0 || hasTeamBGhost;
+  const hasMatchSelected = hasTeamASection || hasTeamBSection;
 
   const totalBestA = summary.holes.reduce((s, h) => s + (h.completed ? h.bestNetPtsA : 0), 0);
   const totalBestB = summary.holes.reduce((s, h) => s + (h.completed ? h.bestNetPtsB : 0), 0);
@@ -107,7 +107,7 @@ export function SummaryPage({
         <div className={styles.playerMetaRow}>
           <span className={styles.playerSubMeta}>
             <span className={isTeamA ? styles.teamLabelA : styles.teamLabelB}>
-              {player.teamName}
+              {formatTeamLabel(player.teamName)}
             </span>
             <span aria-hidden="true">·</span>
             <span className={isTeamA ? styles.hcpLabelA : styles.hcpLabelB}>
@@ -137,17 +137,43 @@ export function SummaryPage({
     );
   };
 
+  if (!hasMatchSelected) {
+    return (
+      <div className={shared.page}>
+        <div className={shared.headerRow}>
+          <h1 className={shared.pageTitle}>Match Summary</h1>
+          <div className={shared.courseMeta}>
+            {week !== null ? `Week ${week} · ` : ''}
+            {course.name} · Par {totalPar}
+          </div>
+        </div>
+        <div className={shared.emptyCard}>
+          <span>No teams selected. Select on the Match Setup to record scores.</span>
+          <button type="button" className={shared.primaryBtn} onClick={onGoSetup}>
+            Go to Match Setup
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={styles.page}>
-      <div className={styles.headerRow}>
-        <h1 className={styles.pageTitle}>Match Summary</h1>
-        <div className={styles.matchContext}>
+    <div className={shared.page}>
+      <div className={shared.headerRow}>
+        <div className={styles.titleGroup}>
+          <h1 className={shared.pageTitle}>Match Summary</h1>
+          <span className={styles.holesScoredMeta}>
+            {summary.completedHolesCount} / 9 Holes Scored
+          </span>
+        </div>
+        <div className={shared.courseMeta}>
           {week !== null ? `Week ${week} · ` : ''}
           {course.name} · Par {totalPar}
         </div>
       </div>
 
       <section className={styles.scoreboardCard} aria-label="Final Match Totals">
+        <h2 className={styles.sectionHeading}>Team Points</h2>
         <div className={styles.scoreboardGrid}>
           <div className={styles.teamScoreBlockA}>
             <span className={styles.teamName}>{teamALabel}</span>
@@ -165,14 +191,10 @@ export function SummaryPage({
             </span>
           </div>
         </div>
-
-        <div className={styles.scoreboardFooter}>
-          <span>{summary.completedHolesCount} / 9 Holes Scored</span>
-        </div>
       </section>
 
-      <section className={styles.card} aria-label="Player Round Totals">
-        <h2 className={styles.sectionHeading}>Player Round Totals</h2>
+      <section className={styles.card} aria-label="Player Rounds">
+        <h2 className={styles.sectionHeading}>Player Round</h2>
         <div className={styles.playerTotalsGrid}>
           {hasTeamASection && (
             <div className={styles.teamPlayersColumn}>
@@ -216,8 +238,8 @@ export function SummaryPage({
         </div>
       </section>
 
-      <section className={styles.card} aria-label="Hole-by-Hole Points">
-        <h2 className={styles.sectionHeading}>Hole-by-Hole Points</h2>
+      <section className={styles.card} aria-label="Hole-by-Hole">
+        <h2 className={styles.sectionHeading}>Hole-by-Hole</h2>
         <div className={styles.tableWrap}>
           <table className={styles.pointsTable}>
             <thead>
@@ -307,12 +329,6 @@ export function SummaryPage({
           </table>
         </div>
       </section>
-
-      <div className={styles.actionsBar}>
-        <button type="button" className={styles.clearBtn} onClick={onClearRequest}>
-          Clear
-        </button>
-      </div>
     </div>
   );
 }

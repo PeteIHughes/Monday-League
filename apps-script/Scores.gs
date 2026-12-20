@@ -4,7 +4,10 @@ function handleGetWeekData(ss, data) {
     throw new Error("Invalid week number.");
   }
 
-  const scoresSheet = getSheetByNames(ss, ["Scores"]) || ss.getActiveSheet();
+  const scoresSheet = getSheetByNames(ss, ["Scores"]);
+  if (!scoresSheet) {
+    throw new Error('Could not find a "Scores" tab in the spreadsheet.');
+  }
   const values = scoresSheet.getDataRange().getValues();
   const scoresByKey = new Map();
   const teamPointsMap = new Map();
@@ -73,7 +76,7 @@ function handleGetWeekData(ss, data) {
 
 function handleUpsertPlayerScore(ss, data) {
   const weekNum = parseWeekNumber(data.week);
-  const teamName = String(data.teamName || data.teamId || "").trim();
+  const teamName = String(data.teamName || "").trim();
   const playerName = String(data.playerName || "").trim();
   const adjGrossTotal = Number(data.adjGrossTotal);
 
@@ -89,7 +92,10 @@ function handleUpsertPlayerScore(ss, data) {
     );
   }
 
-  const scoresSheet = getSheetByNames(ss, ["Scores"]) || ss.getActiveSheet();
+  const scoresSheet = getSheetByNames(ss, ["Scores"]);
+  if (!scoresSheet) {
+    throw new Error('Could not find a "Scores" tab in the spreadsheet.');
+  }
   const values = scoresSheet.getDataRange().getValues();
   const targetTeamLower = teamName.toLowerCase();
   const targetPlayerLower = playerName.toLowerCase();
@@ -144,6 +150,9 @@ function handleUpsertPlayerScore(ss, data) {
       existingTeamPts,
       "Admin",
     ]);
+    scoresSheet
+      .getRange(scoresSheet.getLastRow(), 1)
+      .setNumberFormat("m/d/yyyy h:mm am/pm");
   }
 
   // Sync into Handicaps only if a column
@@ -168,7 +177,7 @@ function handleUpsertPlayerScore(ss, data) {
 
 function handleUpdateTeamPoints(ss, data) {
   const weekNum = parseWeekNumber(data.week);
-  const teamName = String(data.teamName || data.teamId || "").trim();
+  const teamName = String(data.teamName || "").trim();
   const teamPoints = Number(data.teamPoints);
   const totalPoints = Number(data.totalPoints);
 
@@ -184,7 +193,10 @@ function handleUpdateTeamPoints(ss, data) {
     );
   }
 
-  const scoresSheet = getSheetByNames(ss, ["Scores"]) || ss.getActiveSheet();
+  const scoresSheet = getSheetByNames(ss, ["Scores"]);
+  if (!scoresSheet) {
+    throw new Error('Could not find a "Scores" tab in the spreadsheet.');
+  }
   const wasAlreadyTallied = isWeekAlreadyTallied(ss, scoresSheet, weekNum);
   const values = scoresSheet.getDataRange().getValues();
   const targetTeamLower = teamName.toLowerCase();
@@ -231,6 +243,9 @@ function handleUpdateTeamPoints(ss, data) {
       teamPoints,
       "Admin",
     ]);
+    scoresSheet
+      .getRange(scoresSheet.getLastRow(), 1)
+      .setNumberFormat("m/d/yyyy h:mm am/pm");
   }
 
   // Only adjust cumulative "Points" tab

@@ -9,3 +9,10 @@ export function toneClass(tone: ParRelationTone | null): string {
   if (tone === 'under') return 'tone-under';
   return 'tone-even';
 }
+
+export function formatTeamLabel(teamName: string): string {
+  const trimmed = teamName.trim();
+  if (!trimmed) return '';
+  return /^\d+$/.test(trimmed) ? `Team ${trimmed}` : trimmed;
+}
+

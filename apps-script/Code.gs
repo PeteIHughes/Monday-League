@@ -30,6 +30,12 @@ function doPost(e) {
       return jsonOutput(result);
     }
 
+    // Admin: convert Absences & Handicaps names to formulas from Roster & Subs
+    if (data.action === "setupAutoPopulatedNames") {
+      const result = setupAutoPopulatedNames(ss);
+      return jsonOutput(result);
+    }
+
     // Admin: load player scores and team points for given week
     if (data.action === "getWeekData") {
       const result = handleGetWeekData(ss, data);
@@ -54,12 +60,22 @@ function doPost(e) {
       return jsonOutput(result);
     }
 
+    // Admin: send weekly summary email to all players
+    if (data.action === "sendWeeklyEmail") {
+      const result = handleSendWeeklyEmail(ss, data);
+      return jsonOutput(result);
+    }
+
     // Match score submission
-    const sheet = ss.getSheetByName("Scores") || ss.getActiveSheet();
+    const sheet = getSheetByNames(ss, ["Scores"]);
+    if (!sheet) {
+      throw new Error('Could not find a "Scores" tab in the spreadsheet.');
+    }
     const timestamp = new Date();
     const submittedBy = data.submittedBy || "";
     const week = data.week;
 
+    let firstAppendedRow = null;
     const appendedRows = [];
     (data.rows || []).forEach((row) => {
       const totalPoints = row.matchPoints ?? "";
@@ -68,7 +84,7 @@ function doPost(e) {
       const newRow = [
         timestamp,
         week,
-        row.teamName || (row.team ? `Team ${row.team}` : ""),
+        String(row.teamName || "").trim(),
         row.playerName || "No-Show",
         row.adjGrossTotal ?? "",
         totalPoints,
@@ -76,8 +92,17 @@ function doPost(e) {
         submittedBy,
       ];
       sheet.appendRow(newRow);
+      if (firstAppendedRow === null) {
+        firstAppendedRow = sheet.getLastRow();
+      }
       appendedRows.push(newRow);
     });
+
+    if (firstAppendedRow !== null && appendedRows.length > 0) {
+      sheet
+        .getRange(firstAppendedRow, 1, appendedRows.length, 1)
+        .setNumberFormat("m/d/yyyy h:mm am/pm");
+    }
 
     const recipients = getRecipientEmails(ss, "eMails", "Email", "Admin");
     const textRecipients = getTextRecipients(ss, "eMails", "Admin");
@@ -121,7 +146,7 @@ function doPost(e) {
       }
       updateTeamPointsTab(ss, "Points", weekRows);
       updateHandicapsTab(ss, "Handicaps", week, weekRows);
-      advanceWeekTab(ss, "Admin");
+      advanceWeekTab(ss);
     }
 
     return jsonOutput({

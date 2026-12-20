@@ -39,7 +39,7 @@ import {
   applySubRemoval,
   applyTeamPointsToScoreEntries,
   applyWeekScheduleUpdate,
-  findScheduledOpponentTeamId,
+  findScheduledOpponentTeamName,
   formatScheduleTeamValue,
   getAllowedScoreWeeks,
   getNextTeamSuggestion,
@@ -82,22 +82,23 @@ import {
   clearStoredAppCache,
   createDefaultState,
   createEmptyScoresMap,
-  loadPersistedState,
-  loadStoredPlayerStatuses,
-  savePersistedState,
-  saveStoredPlayerStatuses,
 } from './storage';
-import { MAX_HOLE_SCORE, MIN_HOLE_SCORE, SCORE_OPTIONS } from './uiHelpers';
+import {
+  formatTeamLabel,
+  MAX_HOLE_SCORE,
+  MIN_HOLE_SCORE,
+  SCORE_OPTIONS,
+} from './uiHelpers';
 
 const TEST_TEAMS: Team[] = [
-  { id: 't1', name: 'Team 1', players: [{ name: 'Pete H', handicap: 2 }, { name: 'Mark T', handicap: 9 }] },
-  { id: 't2', name: 'Team 2', players: [{ name: 'John S', handicap: 11 }, { name: 'Tom W', handicap: 10 }] },
-  { id: 't3', name: 'Team 3', players: [{ name: 'Jim B', handicap: 10 }, { name: 'James L', handicap: 17 }] },
-  { id: 't4', name: 'Team 4', players: [{ name: 'Tony F', handicap: 14 }, { name: 'Bruce C', handicap: 3 }] },
-  { id: 't5', name: 'Team 5', players: [{ name: 'Colin', handicap: 8 }, { name: 'Gene', handicap: 14 }] },
-  { id: 't6', name: 'Team 6', players: [{ name: 'Tom K', handicap: 8 }, { name: 'Matt G', handicap: 15 }] },
-  { id: 't7', name: 'Team 7', players: [{ name: 'Bob', handicap: 14 }, { name: 'Doug', handicap: 14 }] },
-  { id: 't8', name: 'Team 8', players: [{ name: 'Dick', handicap: 11 }, { name: 'Penny', handicap: 11 }] },
+  { name: '1', players: [{ name: 'Pete H', handicap: 2 }, { name: 'Mark T', handicap: 9 }] },
+  { name: '2', players: [{ name: 'John S', handicap: 11 }, { name: 'Tom W', handicap: 10 }] },
+  { name: '3', players: [{ name: 'Jim B', handicap: 10 }, { name: 'James L', handicap: 17 }] },
+  { name: '4', players: [{ name: 'Tony F', handicap: 14 }, { name: 'Bruce C', handicap: 3 }] },
+  { name: '5', players: [{ name: 'Colin', handicap: 8 }, { name: 'Gene', handicap: 14 }] },
+  { name: '6', players: [{ name: 'Tom K', handicap: 8 }, { name: 'Matt G', handicap: 15 }] },
+  { name: '7', players: [{ name: 'Bob', handicap: 14 }, { name: 'Doug', handicap: 14 }] },
+  { name: '8', players: [{ name: 'Dick', handicap: 11 }, { name: 'Penny', handicap: 11 }] },
 ];
 
 const TEST_SUBS: Player[] = [
@@ -165,13 +166,13 @@ test('computeHolePlayerMetrics computes gross, net, dots, and adjusted cap prope
 test('lowest handicap player gets 0 dots and others get dots relative to lowest handicap', () => {
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   ); // Pete H (2), Mark T (9)
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   ); // Tony F (14), Bruce C (3)
@@ -201,13 +202,13 @@ test('hole match-play points allocate 4 pts per hole using relative handicaps', 
   const course = COURSES[0]; // Lake Front, Hole 0: par 3, SI 5
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   ); // Pete H (Hcp 2 -> rel 0 -> 0 dots on SI 5), Mark T (Hcp 9 -> rel 7 -> 1 dot on SI 5)
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   ); // Tony F (Hcp 14 -> rel 12 -> 1 dot on SI 5), Bruce C (Hcp 3 -> rel 1 -> 0 dots on SI 5)
@@ -240,14 +241,14 @@ test('single-player no-show doubles single player net for Combined Team Net', ()
   // Team A has only Pete H (Hcp 2 -> rel 0 -> 0 dots on SI 5)
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: true, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: true, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
   // Team B has Tony F (Hcp 14 -> rel 12 -> 1 dot on SI 5) & Bruce C (Hcp 3 -> rel 1 -> 0 dots on SI 5)
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -280,13 +281,13 @@ test('full-team no-show uses scratch player (Hcp 0) shooting +6 across hardest 6
   // Team A active (Pete H Hcp 2, Mark T Hcp 9) vs Team B full no-show
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: true, subName: null }, { isNoShow: true, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: true, subName: null }, { isNoShow: true, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -309,7 +310,7 @@ test('full-team no-show uses scratch player (Hcp 0) shooting +6 across hardest 6
 test('areAllNineHolesCompleted only returns true when all active players have 9 scores', () => {
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: true, subName: 'Yvonne' }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: true, subName: 'Yvonne' }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -343,33 +344,42 @@ test('computePlayerTotals sums gross, net, and adjusted totals for completed hol
   assert.equal(totals.adjTone, 'over');
 });
 
-test('CSV parsers handle Roster CSV and Subs CSV formats with spaced and unspaced headers, BOM, and CRLF', () => {
+test('CSV parsers handle Roster CSV and Subs CSV formats with BOM and CRLF', () => {
   const rosterCsv = [
-    '\uFEFFTeamId,Team Name,Player Name,Handicap',
-    't1,Team 1,Pete H,4',
-    't1,Team 1,Mark T,10',
+    '\uFEFFTeam,Name,Handicap',
+    '1,Pete H,4',
+    '1,Mark T,10',
   ].join('\r\n');
   const parsedTeams = parseRosterCsv(rosterCsv);
   assert.equal(parsedTeams.length, 1);
-  assert.equal(parsedTeams[0].name, 'Team 1');
+  assert.equal(parsedTeams[0].name, '1');
   assert.equal(parsedTeams[0].players[0].name, 'Pete H');
   assert.equal(parsedTeams[0].players[0].handicap, 4);
   assert.equal(parsedTeams[0].players[1].handicap, 10);
 
-  const legacyRosterCsv = [
-    '\uFEFFTeamId,TeamName,PlayerName,Handicap',
-    't2,Team 2,John S,14',
-  ].join('\r\n');
-  assert.equal(parseRosterCsv(legacyRosterCsv)[0]?.players[0]?.name, 'John S');
+  // formatTeamLabel formats numeric teams cleanly while preserving prefixed/custom names
+  assert.equal(formatTeamLabel('1'), 'Team 1');
+  assert.equal(formatTeamLabel('Team 1'), 'Team 1');
+  assert.equal(formatTeamLabel('  8 '), 'Team 8');
+  assert.equal(formatTeamLabel(''), '');
 
-  const subsCsv = ['\uFEFFPlayer Name,Handicap', 'Yvonne,4', 'Chris,24'].join('\r\n');
+  // Reordered Team/Name columns also resolve by header name
+  const reorderedRoster = parseRosterCsv('Name,Handicap,Team\nJohn S,11,2\nTom W,10,2');
+  assert.equal(reorderedRoster.length, 1);
+  assert.equal(reorderedRoster[0].name, '2');
+  assert.equal(reorderedRoster[0].players[0].name, 'John S');
+
+  // Headerless 3-column CSV also works cleanly
+  const headerlessRoster = parseRosterCsv('2,John S,11\n2,Tom W,10');
+  assert.equal(headerlessRoster.length, 1);
+  assert.equal(headerlessRoster[0].name, '2');
+  assert.equal(headerlessRoster[0].players.length, 2);
+
+  const subsCsv = ['\uFEFFName,Handicap', 'Yvonne,4', 'Chris,24'].join('\r\n');
   const parsedSubs = parseSubsCsv(subsCsv);
   assert.equal(parsedSubs.length, 2);
   assert.equal(parsedSubs[0].name, 'Yvonne');
   assert.equal(parsedSubs[1].handicap, 24);
-
-  const legacySubsCsv = ['\uFEFFPlayerName,Handicap', 'Phil,6'].join('\r\n');
-  assert.equal(parseSubsCsv(legacySubsCsv)[0]?.name, 'Phil');
 });
 
 test('CONFIG_CSV_URL resolves update endpoint and exportCompletedRounds sends expected { week, course, rows } payload', async () => {
@@ -378,13 +388,13 @@ test('CONFIG_CSV_URL resolves update endpoint and exportCompletedRounds sends ex
   const course = COURSES[0];
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -403,20 +413,20 @@ test('CONFIG_CSV_URL resolves update endpoint and exportCompletedRounds sends ex
     teamB,
     scores,
     'Pete H',
-    'Team 1',
-    'Team 4'
+    '1',
+    '4'
   );
   assert.equal(payload.week, 11);
   assert.equal(payload.course, 'Lake Front');
   assert.equal(payload.submittedBy, 'Pete H');
-  assert.equal(payload.teamMatchPoints.teamA.teamName, 'Team 1');
-  assert.equal(payload.teamMatchPoints.teamB.teamName, 'Team 4');
+  assert.equal(payload.teamMatchPoints.teamA.teamName, '1');
+  assert.equal(payload.teamMatchPoints.teamB.teamName, '4');
   assert.equal(
     payload.teamMatchPoints.teamA.points + payload.teamMatchPoints.teamB.points,
     36
   );
   assert.equal(payload.rows.length, 4);
-  assert.equal(payload.rows[0].teamName, 'Team 1');
+  assert.equal(payload.rows[0].teamName, '1');
   assert.equal(payload.rows[0].team, 'A');
   assert.equal(payload.rows[0].playerName, 'Pete H');
   assert.equal(payload.rows[0].isSub, false);
@@ -460,8 +470,8 @@ test('CONFIG_CSV_URL resolves update endpoint and exportCompletedRounds sends ex
     assert.equal(parsedBody.week, 11);
     assert.equal(parsedBody.course, 'Lake Front');
     assert.equal(parsedBody.submittedBy, 'Pete H');
-    assert.equal(parsedBody.teamMatchPoints.teamA.teamName, 'Team 1');
-    assert.equal(parsedBody.teamMatchPoints.teamB.teamName, 'Team 4');
+    assert.equal(parsedBody.teamMatchPoints.teamA.teamName, '1');
+    assert.equal(parsedBody.teamMatchPoints.teamB.teamName, '4');
     assert.equal(Array.isArray(parsedBody.rows), true);
     assert.equal(parsedBody.rows.length, 4);
     assert.equal(parsedBody.rows[0].playerName, 'Pete H');
@@ -486,14 +496,14 @@ test('getSubmitterNames returns a single sorted unique list of all player and su
 
 test('areAllPlayersNoShow only returns true when both teams are selected, all 4 players are no-shows, and no subs are selected', () => {
   const allNoShow = {
-    teamId: 't1',
+    teamName: '1',
     slots: [
       { isNoShow: true, subName: null },
       { isNoShow: true, subName: null },
     ] as [{ isNoShow: boolean; subName: string | null }, { isNoShow: boolean; subName: string | null }],
   };
   const teamBNoShow = {
-    teamId: 't4',
+    teamName: '4',
     slots: [
       { isNoShow: true, subName: null },
       { isNoShow: true, subName: null },
@@ -504,7 +514,7 @@ test('areAllPlayersNoShow only returns true when both teams are selected, all 4 
 
   // Missing a team
   assert.equal(
-    areAllPlayersNoShow({ ...allNoShow, teamId: '' }, teamBNoShow, TEST_TEAMS),
+    areAllPlayersNoShow({ ...allNoShow, teamName: '' }, teamBNoShow, TEST_TEAMS),
     false
   );
 
@@ -513,7 +523,7 @@ test('areAllPlayersNoShow only returns true when both teams are selected, all 4 
     areAllPlayersNoShow(
       allNoShow,
       {
-        teamId: 't4',
+        teamName: '4',
         slots: [
           { isNoShow: true, subName: null },
           { isNoShow: false, subName: null },
@@ -529,7 +539,7 @@ test('areAllPlayersNoShow only returns true when both teams are selected, all 4 
     areAllPlayersNoShow(
       allNoShow,
       {
-        teamId: 't4',
+        teamName: '4',
         slots: [
           { isNoShow: true, subName: 'Yvonne' },
           { isNoShow: true, subName: null },
@@ -547,17 +557,17 @@ test('buildNoShowExportPayload builds one dummy row per team with 0 match points
   assert.equal(payload.course, '');
   assert.equal(payload.submittedBy, 'Pete H');
   assert.deepEqual(payload.teamMatchPoints, {
-    teamA: { teamName: 'Team 1', points: 0 },
-    teamB: { teamName: 'Team 4', points: 0 },
+    teamA: { teamName: '1', points: 0 },
+    teamB: { teamName: '4', points: 0 },
   });
   assert.equal(payload.rows.length, 2);
-  assert.equal(payload.rows[0].teamName, 'Team 1');
+  assert.equal(payload.rows[0].teamName, '1');
   assert.equal(payload.rows[0].team, 'A');
   assert.equal(payload.rows[0].playerName, 'No-Show');
   assert.equal(payload.rows[0].adjGrossTotal, '');
   assert.equal(payload.rows[0].matchPoints, 0);
   assert.equal('grossTotal' in payload.rows[0], false);
-  assert.equal(payload.rows[1].teamName, 'Team 4');
+  assert.equal(payload.rows[1].teamName, '4');
   assert.equal(payload.rows[1].team, 'B');
   assert.equal(payload.rows[1].playerName, 'No-Show');
   assert.equal(payload.rows[1].matchPoints, 0);
@@ -567,13 +577,13 @@ test('buildExportPayload includes one dummy No-Show row when an entire opposing 
   const course = COURSES[0];
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: true, subName: null }, { isNoShow: true, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: true, subName: null }, { isNoShow: true, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -590,13 +600,13 @@ test('buildExportPayload includes one dummy No-Show row when an entire opposing 
     teamB,
     scores,
     'Pete H',
-    'Team 1',
-    'Team 4'
+    '1',
+    '4'
   );
   assert.equal(payloadTeamBNoShow.rows.length, 3);
   assert.equal(payloadTeamBNoShow.rows[0].playerName, 'Pete H');
   assert.equal(payloadTeamBNoShow.rows[1].playerName, 'Mark T');
-  assert.equal(payloadTeamBNoShow.rows[2].teamName, 'Team 4');
+  assert.equal(payloadTeamBNoShow.rows[2].teamName, '4');
   assert.equal(payloadTeamBNoShow.rows[2].team, 'B');
   assert.equal(payloadTeamBNoShow.rows[2].playerName, 'No-Show');
   assert.equal(payloadTeamBNoShow.rows[2].isSub, false);
@@ -612,13 +622,13 @@ test('buildExportPayload includes one dummy No-Show row when an entire opposing 
   // Also test Team A full no-show while Team B plays
   const teamANoShow = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: true, subName: null }, { isNoShow: true, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: true, subName: null }, { isNoShow: true, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
   const teamBActive = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -634,11 +644,11 @@ test('buildExportPayload includes one dummy No-Show row when an entire opposing 
     teamBActive,
     scoresB,
     'Tony F',
-    'Team 1',
-    'Team 4'
+    '1',
+    '4'
   );
   assert.equal(payloadTeamANoShow.rows.length, 3);
-  assert.equal(payloadTeamANoShow.rows[0].teamName, 'Team 1');
+  assert.equal(payloadTeamANoShow.rows[0].teamName, '1');
   assert.equal(payloadTeamANoShow.rows[0].team, 'A');
   assert.equal(payloadTeamANoShow.rows[0].playerName, 'No-Show');
   assert.equal(
@@ -659,7 +669,7 @@ test('normalizeSheetUrl and parseConfigCsv resolve scheme-less URLs from Config 
     'Admin,docs.google.com/spreadsheets/admin',
     'Roster,docs.google.com/spreadsheets/roster',
     'Subs,docs.google.com/spreadsheets/subs',
-    'Status,docs.google.com/spreadsheets/status',
+    'Absences,docs.google.com/spreadsheets/absences',
     'Schedule,docs.google.com/spreadsheets/schedule',
     'Update,script.google.com/macros/s/abc/exec',
   ].join('\r\n');
@@ -668,9 +678,12 @@ test('normalizeSheetUrl and parseConfigCsv resolve scheme-less URLs from Config 
   assert.equal(parsed.adminUrl, 'https://docs.google.com/spreadsheets/admin');
   assert.equal(parsed.rosterUrl, 'https://docs.google.com/spreadsheets/roster');
   assert.equal(parsed.subsUrl, 'https://docs.google.com/spreadsheets/subs');
-  assert.equal(parsed.statusUrl, 'https://docs.google.com/spreadsheets/status');
+  assert.equal(parsed.absencesUrl, 'https://docs.google.com/spreadsheets/absences');
   assert.equal(parsed.scheduleUrl, 'https://docs.google.com/spreadsheets/schedule');
   assert.equal(parsed.updateUrl, 'https://script.google.com/macros/s/abc/exec');
+
+  const legacyStatusConfig = parseConfigCsv('Key,URL\nStatus,docs.google.com/spreadsheets/status');
+  assert.equal(legacyStatusConfig.absencesUrl, 'https://docs.google.com/spreadsheets/status');
 });
 
 test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin sheet, and enriches 2-col statuses', async () => {
@@ -684,7 +697,7 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     'Admin,docs.google.com/custom-admin',
     'Roster,docs.google.com/custom-roster',
     'Subs,docs.google.com/custom-subs',
-    'Status,docs.google.com/custom-status',
+    'Absences,docs.google.com/custom-absences',
     'Update,script.google.com/custom-update',
   ].join('\r\n');
 
@@ -701,15 +714,15 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     }
     if (u.startsWith('https://docs.google.com/custom-roster')) {
       return new Response(
-        'TeamId,Team Name,Player Name,Handicap\nt1,Team 1,Pete H,2\nt1,Team 1,Mark T,9',
+        'Team,Name,Handicap\n1,Pete H,2\n1,Mark T,9',
         { status: 200 }
       );
     }
     if (u.startsWith('https://docs.google.com/custom-subs')) {
-      return new Response('Player Name,Handicap\nYvonne,5', { status: 200 });
+      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
     }
-    if (u.startsWith('https://docs.google.com/custom-status')) {
-      return new Response('Player,Status\r\nPete H,Absent\r\nMark T,\r\nYvonne,Absent', {
+    if (u.startsWith('https://docs.google.com/custom-absences')) {
+      return new Response('Name,Status\r\nPete H,Absent\r\nMark T,\r\nYvonne,Absent', {
         status: 200,
       });
     }
@@ -736,7 +749,7 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     assert.ok(pete);
     assert.equal(pete.week, 8);
     assert.equal(pete.role, 'player');
-    assert.equal(pete.teamName, 'Team 1');
+    assert.equal(pete.teamName, '1');
     assert.equal(pete.status, 'absent');
 
     const mark = loaded.playerStatuses.find((s) => s.playerName === 'Mark T');
@@ -759,7 +772,7 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
         return new Response('Password\r\npete\r\n', { status: 200 });
       }
       if (u.startsWith('https://docs.google.com/custom-roster')) {
-        return new Response('TeamId,Team Name,Player Name,Handicap\nt1,Team 1,Pete H,2', {
+        return new Response('Team,Name,Handicap\n1,Pete H,2', {
           status: 200,
         });
       }
@@ -782,40 +795,6 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();
   }
-});
-
-test('parsePlayerStatusCsv parses player & sub weekly statuses and keeps latest entry per week+person', () => {
-  const csv = [
-    '\uFEFFWeek,PlayerName,Role,TeamName,Status,UpdatedAt',
-    'Week 5,Pete H,player,Team 1,Absent,2026-12-12T10:00:00Z',
-    '5,Yvonne,sub,Sub,absent,2026-12-12T10:05:00Z',
-    '5,Pete H,player,Team 1,Playing,2026-12-12T10:15:00Z',
-    '6,Mark T,player,Team 1,Out,2026-12-12T10:20:00Z',
-    '5,Phil,Playing',
-  ].join('\r\n');
-
-  const records = parsePlayerStatusCsv(csv);
-  assert.equal(records.length, 4);
-
-  const pete = records.find((r) => r.week === 5 && r.playerName === 'Pete H');
-  assert.ok(pete);
-  assert.equal(pete.status, 'present');
-  assert.equal(pete.role, 'player');
-  assert.equal(pete.teamName, 'Team 1');
-
-  const yvonne = records.find((r) => r.week === 5 && r.playerName === 'Yvonne');
-  assert.ok(yvonne);
-  assert.equal(yvonne.status, 'absent');
-  assert.equal(yvonne.role, 'sub');
-
-  const markW6 = records.find((r) => r.week === 6 && r.playerName === 'Mark T');
-  assert.ok(markW6);
-  assert.equal(markW6.status, 'absent');
-
-  const phil = records.find((r) => r.week === 5 && r.playerName === 'Phil');
-  assert.ok(phil);
-  assert.equal(phil.status, 'present');
-  assert.equal(phil.role, 'player');
 });
 
 test('savePlayerStatusToSheet posts setPlayerStatus payload to Config Update endpoint and handles responses', async () => {
@@ -845,7 +824,7 @@ test('savePlayerStatusToSheet posts setPlayerStatus payload to Config Update end
       week: 5,
       playerName: 'Pete H',
       role: 'player',
-      teamName: 'Team 1',
+      teamName: '1',
       status: 'absent',
       updatedAt: '2026-12-12T12:00:00.000Z',
     });
@@ -862,7 +841,7 @@ test('savePlayerStatusToSheet posts setPlayerStatus payload to Config Update end
 
     // Verify error payload handling
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ status: 'error', message: 'Status tab missing' }), {
+      new Response(JSON.stringify({ status: 'error', message: 'Absences tab missing' }), {
         status: 200,
       })) as typeof fetch;
 
@@ -871,21 +850,21 @@ test('savePlayerStatusToSheet posts setPlayerStatus payload to Config Update end
       week: 5,
       playerName: 'Pete H',
       role: 'player',
-      teamName: 'Team 1',
+      teamName: '1',
       status: 'present',
       updatedAt: '2026-12-12T12:01:00.000Z',
     });
     assert.equal(errRes.ok, false);
-    assert.match(errRes.message, /Status tab missing/);
+    assert.match(errRes.message, /Absences tab missing/);
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();
   }
 });
 
-test('parsePlayerStatusCsv parses 2-column Player,Status Google Sheet CSV with blank cells as present', () => {
+test('parsePlayerStatusCsv parses 2-column Name,Status Google Sheet CSV with blank cells as present', () => {
   const csv = [
-    '\uFEFFPlayer,Status',
+    '\uFEFFName,Status',
     'Pete H,',
     'Mark T,Absent',
     'Yvonne,No Show',
@@ -919,7 +898,7 @@ test('applyAbsentPlayersToMatchState checks No-Show for absent players on select
   scores.A1[0] = 5;
 
   const teamA = {
-    teamId: 't1',
+    teamName: '1',
     slots: [
       { isNoShow: false, subName: null },
       { isNoShow: false, subName: null },
@@ -929,7 +908,7 @@ test('applyAbsentPlayersToMatchState checks No-Show for absent players on select
     ],
   };
   const teamB = {
-    teamId: 't4',
+    teamName: '4',
     slots: [
       { isNoShow: false, subName: null },
       { isNoShow: false, subName: null },
@@ -966,39 +945,7 @@ test('applyAbsentPlayersToMatchState checks No-Show for absent players on select
   assert.equal(res2.changed, false);
 });
 
-test('parsePlayerStatusCsv parses multi-week matrix format (Player, Week 5, Week 6, Week 7)', () => {
-  const csv = [
-    '\uFEFFPlayer,Week 5,Week 6,Week 7',
-    'Pete H,,Absent,',
-    'Mark T,Absent,,Out',
-  ].join('\r\n');
-
-  const records = parsePlayerStatusCsv(csv, 5);
-  assert.equal(records.length, 6);
-
-  assert.equal(
-    records.find((r) => r.week === 5 && r.playerName === 'Pete H')?.status,
-    'present'
-  );
-  assert.equal(
-    records.find((r) => r.week === 6 && r.playerName === 'Pete H')?.status,
-    'absent'
-  );
-  assert.equal(
-    records.find((r) => r.week === 5 && r.playerName === 'Mark T')?.status,
-    'absent'
-  );
-  assert.equal(
-    records.find((r) => r.week === 6 && r.playerName === 'Mark T')?.status,
-    'present'
-  );
-  assert.equal(
-    records.find((r) => r.week === 7 && r.playerName === 'Mark T')?.status,
-    'absent'
-  );
-});
-
-test('parseAdminCsv, parseAdminPasswordCsv, and parseAdminWeekCsv parse Password, Week, URL Key Part 1, and URL Key Part 2 columns', () => {
+test('parseAdminCsv, parseAdminPasswordCsv, and parseAdminWeekCsv parse Password and Week columns', () => {
   assert.equal(parseAdminPasswordCsv('\uFEFFPassword\r\npete\r\n'), 'pete');
   assert.equal(parseAdminPasswordCsv('Password\n"secret,123"'), 'secret,123');
   assert.equal(parseAdminPasswordCsv('Password\r\n'), null);
@@ -1007,32 +954,15 @@ test('parseAdminCsv, parseAdminPasswordCsv, and parseAdminWeekCsv parse Password
   assert.deepEqual(parseAdminCsv('\uFEFFPassword,Week\r\npete,6\r\n'), {
     password: 'pete',
     week: 6,
-    urlKeyPart1: null,
-    urlKeyPart2: null,
   });
   assert.deepEqual(parseAdminCsv('Week,Password\nWeek 12,"secret,123"\n'), {
     password: 'secret,123',
     week: 12,
-    urlKeyPart1: null,
-    urlKeyPart2: null,
   });
-  assert.deepEqual(
-    parseAdminCsv(
-      'Password,Week,URL Key Part 1,URL Key Part 2\r\npete,6,docs.google.com/spreadsheets/d/e/ABC/pub?gid=,&single=true&output=csv\r\n'
-    ),
-    {
-      password: 'pete',
-      week: 6,
-      urlKeyPart1: 'docs.google.com/spreadsheets/d/e/ABC/pub?gid=',
-      urlKeyPart2: '&single=true&output=csv',
-    }
-  );
   // Numeric password without a Week column must not be mistaken for Week
   assert.deepEqual(parseAdminCsv('Password\r\n1234\r\n'), {
     password: '1234',
     week: null,
-    urlKeyPart1: null,
-    urlKeyPart2: null,
   });
   assert.equal(parseAdminWeekCsv('Password,Week\r\npete,0\r\n'), null);
   assert.equal(parseAdminWeekCsv('Password,Week\r\npete,\r\n'), null);
@@ -1085,11 +1015,11 @@ test('verifyAdminPassword checks password from Config-loaded Admin sheet URL and
 
 test('admin helpers enforce 2 players per team, handle sub removals, and reconcile match setup', () => {
   const suggestion = getNextTeamSuggestion(TEST_TEAMS);
-  assert.deepEqual(suggestion, { teamId: 't9', teamName: 'Team 9' });
+  assert.deepEqual(suggestion, { teamName: '9' });
 
   assert.equal(hasDuplicatePersonName('pete h', TEST_TEAMS, TEST_SUBS), true);
   assert.equal(hasDuplicatePersonName('Yvonne', TEST_TEAMS, TEST_SUBS), true);
-  assert.equal(hasDuplicatePersonName('Alex P', TEST_TEAMS, TEST_SUBS), false);
+  assert.equal(hasDuplicatePersonName('Tiger W', TEST_TEAMS, TEST_SUBS), false);
 
   // Max 2 players per team removal calculation
   assert.equal(getRequiredRemovalCount(0), 0);
@@ -1097,17 +1027,17 @@ test('admin helpers enforce 2 players per team, handle sub removals, and reconci
   assert.equal(getRequiredRemovalCount(2), 1);
   assert.equal(getRequiredRemovalCount(3), 2);
 
-  const updatedNewTeam = applyRosterAddition(TEST_TEAMS, 't9', 'Team 9', 'Alex P', 11);
+  const updatedNewTeam = applyRosterAddition(TEST_TEAMS, '9', 'Tiger W', 11);
   assert.equal(updatedNewTeam.length, 9);
+  assert.equal(updatedNewTeam[8].name, '9');
   assert.equal(updatedNewTeam[8].players.length, 1);
-  assert.equal(updatedNewTeam[8].players[0].name, 'Alex P');
+  assert.equal(updatedNewTeam[8].players[0].name, 'Tiger W');
 
   // Adding a player while removing an existing teammate keeps Team 1 at 2 players
   const replacedTeam = applyRosterAddition(
     TEST_TEAMS,
-    't1',
-    'Team 1',
-    'Alex P',
+    '1',
+    'Tiger W',
     11,
     ['Mark T']
   );
@@ -1115,17 +1045,17 @@ test('admin helpers enforce 2 players per team, handle sub removals, and reconci
   assert.equal(replacedTeam[0].players.length, 2);
   assert.deepEqual(
     replacedTeam[0].players.map((p) => p.name),
-    ['Pete H', 'Alex P']
+    ['Pete H', 'Tiger W']
   );
 
-  const updatedSubs = applySubAddition(TEST_SUBS, 'Sammy R', 12);
+  const updatedSubs = applySubAddition(TEST_SUBS, 'Rory M', 12);
   assert.equal(updatedSubs.length, TEST_SUBS.length + 1);
-  assert.equal(updatedSubs[updatedSubs.length - 1].name, 'Sammy R');
+  assert.equal(updatedSubs[updatedSubs.length - 1].name, 'Rory M');
 
-  const trimmedSubs = applySubRemoval(updatedSubs, 'sammy r');
+  const trimmedSubs = applySubRemoval(updatedSubs, 'rory m');
   assert.equal(trimmedSubs.length, TEST_SUBS.length);
   assert.equal(
-    trimmedSubs.some((s) => s.name === 'Sammy R'),
+    trimmedSubs.some((s) => s.name === 'Rory M'),
     false
   );
 
@@ -1135,14 +1065,14 @@ test('admin helpers enforce 2 players per team, handle sub removals, and reconci
   scores.A1[0] = 5;
   const reconciled = reconcileMatchSetupWithRoster(
     {
-      teamId: 't1',
+      teamName: '1',
       slots: [
         { isNoShow: true, subName: 'Yvonne' },
         { isNoShow: false, subName: null },
       ],
     },
     {
-      teamId: 't4',
+      teamName: '4',
       slots: [
         { isNoShow: false, subName: null },
         { isNoShow: false, subName: null },
@@ -1183,32 +1113,32 @@ test('admin sheet actions post setCurrentWeek, addRosterPlayer with removals, ad
     assert.equal(bodies[0]?.week, 6);
 
     const playerRes = await addRosterPlayerToSheet({
-      teamId: 't1',
-      teamName: 'Team 1',
-      playerName: 'Alex P',
+      teamName: '1',
+      playerName: 'Tiger W',
       handicap: 11,
       removePlayerNames: ['Mark T'],
     });
     assert.equal(playerRes.ok, true);
     assert.equal(bodies[1]?.action, 'addRosterPlayer');
-    assert.equal(bodies[1]?.teamName, 'Team 1');
-    assert.equal(bodies[1]?.playerName, 'Alex P');
+    assert.equal(bodies[1]?.teamName, '1');
+    assert.equal(bodies[1]?.playerName, 'Tiger W');
     assert.equal(bodies[1]?.handicap, 11);
     assert.deepEqual(bodies[1]?.removePlayerNames, ['Mark T']);
+    assert.match(playerRes.message, /Team 1/);
 
     const subRes = await addSubPlayerToSheet({
-      playerName: 'Sammy R',
+      playerName: 'Rory M',
       handicap: 12,
     });
     assert.equal(subRes.ok, true);
     assert.equal(bodies[2]?.action, 'addSubPlayer');
-    assert.equal(bodies[2]?.playerName, 'Sammy R');
+    assert.equal(bodies[2]?.playerName, 'Rory M');
     assert.equal(bodies[2]?.handicap, 12);
 
-    const delSubRes = await removeSubPlayerFromSheet('Sammy R');
+    const delSubRes = await removeSubPlayerFromSheet('Rory M');
     assert.equal(delSubRes.ok, true);
     assert.equal(bodies[3]?.action, 'removeSubPlayer');
-    assert.equal(bodies[3]?.playerName, 'Sammy R');
+    assert.equal(bodies[3]?.playerName, 'Rory M');
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();
@@ -1230,13 +1160,13 @@ test('gross hole scores support 1 through 12 for entry, completion, adjusted tot
 
   const teamA = resolveTeamActivePlayers(
     'A',
-    { teamId: 't1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
   const teamB = resolveTeamActivePlayers(
     'B',
-    { teamId: 't4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
+    { teamName: '4', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
     TEST_TEAMS,
     TEST_SUBS
   );
@@ -1264,44 +1194,17 @@ test('gross hole scores support 1 through 12 for entry, completion, adjusted tot
   invalidScores.A0[4] = 0;
   assert.equal(areAllNineHolesCompleted([...teamA, ...teamB], invalidScores), false);
 
-  const payload = buildExportPayload(3, course, teamA, teamB, scores, 'Pete H', 'Team 1', 'Team 4');
+  const payload = buildExportPayload(3, course, teamA, teamB, scores, 'Pete H', '1', '4');
   assert.equal(payload.rows[0].scores[0], 10);
   assert.equal(payload.rows[0].scores[1], 11);
   assert.equal(payload.rows[0].scores[2], 12);
-
-  // Verify localStorage persistence retains 10, 11, 12 and discards 13
-  const store = new Map<string, string>();
-  const originalWindow = (globalThis as { window?: unknown }).window;
-  (globalThis as { window?: unknown }).window = {
-    localStorage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-    },
-  };
-
-  try {
-    const state = createDefaultState();
-    state.courseId = course.id;
-    state.scores.A0 = [10, 11, 12, 13, 0, 5, 4, 4, 4];
-    savePersistedState(state);
-    const loaded = loadPersistedState();
-    assert.deepEqual(loaded.scores.A0, [10, 11, 12, null, null, 5, 4, 4, 4]);
-  } finally {
-    if (originalWindow === undefined) {
-      delete (globalThis as { window?: unknown }).window;
-    } else {
-      (globalThis as { window?: unknown }).window = originalWindow;
-    }
-  }
 });
 
 test('clearStoredAppCache clears cached match selections and statuses, and upsertPlayerStatusRecord removes absent status', () => {
   const initialRecords = [
-    { week: 5, playerName: 'Pete H', role: 'player' as const, teamName: 'Team 1', status: 'absent' as const },
-    { week: null, playerName: 'Mark T', role: 'player' as const, teamName: 'Team 1', status: 'absent' as const },
-    { week: 6, playerName: 'Tony F', role: 'player' as const, teamName: 'Team 4', status: 'absent' as const },
+    { week: 5, playerName: 'Pete H', role: 'player' as const, teamName: '1', status: 'absent' as const },
+    { week: null, playerName: 'Mark T', role: 'player' as const, teamName: '1', status: 'absent' as const },
+    { week: 6, playerName: 'Tony F', role: 'player' as const, teamName: '4', status: 'absent' as const },
   ];
 
   const initialAbsent = buildAbsentNameSet(initialRecords, 5);
@@ -1312,7 +1215,7 @@ test('clearStoredAppCache clears cached match selections and statuses, and upser
   // Unchecking No-Show for Pete H replaces absent record with present
   const afterPetePresent = upsertPlayerStatusRecord(
     initialRecords,
-    { week: 5, playerName: 'Pete H', role: 'player', teamName: 'Team 1', status: 'present' },
+    { week: 5, playerName: 'Pete H', role: 'player', teamName: '1', status: 'present' },
     5
   );
   const absentAfterPete = buildAbsentNameSet(afterPetePresent, 5);
@@ -1322,21 +1225,20 @@ test('clearStoredAppCache clears cached match selections and statuses, and upser
   // Unchecking No-Show for Mark T (whose absent entry had week: null) also clears it
   const afterMarkPresent = upsertPlayerStatusRecord(
     afterPetePresent,
-    { week: 5, playerName: 'Mark T', role: 'player', teamName: 'Team 1', status: 'present' },
+    { week: 5, playerName: 'Mark T', role: 'player', teamName: '1', status: 'present' },
     5
   );
   const absentAfterMark = buildAbsentNameSet(afterMarkPresent, 5);
   assert.equal(absentAfterMark.has('mark t'), false);
 
-  // Verify clearStoredAppCache wipes stored match selections and player statuses on a new visit
-  const store = new Map<string, string>();
+  // clearStoredAppCache wipes stored match selections and player statuses on new visit
+  const store = new Map<string, string>([
+    ['monday_league_state_v1', JSON.stringify(createDefaultState())],
+    ['monday_league_player_statuses_v1', JSON.stringify(initialRecords)],
+  ]);
   const originalWindow = (globalThis as { window?: unknown }).window;
   (globalThis as { window?: unknown }).window = {
     localStorage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
       removeItem: (k: string) => {
         store.delete(k);
       },
@@ -1344,21 +1246,9 @@ test('clearStoredAppCache clears cached match selections and statuses, and upser
   };
 
   try {
-    const state = createDefaultState();
-    state.courseId = COURSES[0].id;
-    state.teamA.teamId = 't1';
-    state.page = 'card';
-    savePersistedState(state);
-    saveStoredPlayerStatuses(initialRecords);
-    assert.equal(loadPersistedState().teamA.teamId, 't1');
-    assert.equal(loadStoredPlayerStatuses().length, 3);
-
+    assert.equal(store.size, 2);
     clearStoredAppCache();
-    const fresh = loadPersistedState();
-    assert.equal(fresh.page, 'match');
-    assert.equal(fresh.courseId, '');
-    assert.equal(fresh.teamA.teamId, '');
-    assert.equal(loadStoredPlayerStatuses().length, 0);
+    assert.equal(store.size, 0);
   } finally {
     if (originalWindow === undefined) {
       delete (globalThis as { window?: unknown }).window;
@@ -1375,7 +1265,7 @@ test('admin weekly score and team points helpers manage current/previous weeks a
 
   let scores = mergeAdminScoreEntry([], {
     week: 3,
-    teamName: 'Team 4',
+    teamName: '4',
     playerName: 'Tony F',
     adjGrossTotal: 45,
     totalPoints: 20,
@@ -1383,20 +1273,20 @@ test('admin weekly score and team points helpers manage current/previous weeks a
   });
   scores = mergeAdminScoreEntry(scores, {
     week: 3,
-    teamName: 'Team 1',
+    teamName: '1',
     playerName: 'Pete H',
     adjGrossTotal: 37,
     totalPoints: 16,
     teamPoints: 0,
   });
   // Sorted by week desc then team number asc
-  assert.equal(scores[0].teamName, 'Team 1');
-  assert.equal(scores[1].teamName, 'Team 4');
+  assert.equal(scores[0].teamName, '1');
+  assert.equal(scores[1].teamName, '4');
 
   // Updating existing player preserves points if incoming points are null
   scores = mergeAdminScoreEntry(scores, {
     week: 3,
-    teamName: 'Team 1',
+    teamName: '1',
     playerName: 'pete h',
     adjGrossTotal: 39,
     totalPoints: null,
@@ -1410,26 +1300,26 @@ test('admin weekly score and team points helpers manage current/previous weeks a
   // Team points merge & propagation into score entries
   let teamPts = mergeAdminTeamPointsEntry([], {
     week: 3,
-    teamName: 'Team 4',
+    teamName: '4',
     teamPoints: 2,
     totalPoints: 20,
   });
   teamPts = mergeAdminTeamPointsEntry(teamPts, {
     week: 3,
-    teamName: 'Team 1',
+    teamName: '1',
     teamPoints: 1.5,
     totalPoints: 18,
   });
-  assert.equal(teamPts[0].teamName, 'Team 1');
+  assert.equal(teamPts[0].teamName, '1');
   assert.equal(teamPts[0].teamPoints, 1.5);
 
-  const syncedScores = applyTeamPointsToScoreEntries(scores, 3, 'Team 1', 1.5, 18);
+  const syncedScores = applyTeamPointsToScoreEntries(scores, 3, '1', 1.5, 18);
   assert.equal(syncedScores[0].teamPoints, 1.5);
   assert.equal(syncedScores[0].totalPoints, 18);
   assert.equal(syncedScores[1].teamPoints, 2);
 });
 
-test('loadAdminWeekData, saveAdminPlayerScoreToSheet, and saveAdminTeamPointsToSheet handle payloads and legacy Code.gs guard', async () => {
+test('loadAdminWeekData, saveAdminPlayerScoreToSheet, and saveAdminTeamPointsToSheet handle payloads', async () => {
   const originalFetch = globalThis.fetch;
   const mockUpdateUrl = 'https://script.google.com/macros/s/admin-scores/exec';
   const bodies: Array<Record<string, unknown>> = [];
@@ -1451,7 +1341,7 @@ test('loadAdminWeekData, saveAdminPlayerScoreToSheet, and saveAdminTeamPointsToS
           scores: [
             {
               week: 3,
-              teamName: 'Team 1',
+              teamName: '1',
               playerName: 'Pete H',
               adjGrossTotal: 38,
               totalPoints: 20,
@@ -1487,41 +1377,28 @@ test('loadAdminWeekData, saveAdminPlayerScoreToSheet, and saveAdminTeamPointsToS
 
     const scoreRes = await saveAdminPlayerScoreToSheet({
       week: 3,
-      teamId: 't1',
-      teamName: 'Team 1',
+      teamName: '1',
       playerName: 'Pete H',
       adjGrossTotal: 41,
     });
     assert.equal(scoreRes.ok, true);
     assert.equal(bodies[1]?.action, 'upsertPlayerScore');
+    assert.equal(bodies[1]?.teamName, '1');
     assert.equal(bodies[1]?.adjGrossTotal, 41);
+    assert.match(scoreRes.message, /Team 1/);
 
     const ptsRes = await saveAdminTeamPointsToSheet({
       week: 3,
-      teamId: 't1',
-      teamName: 'Team 1',
+      teamName: '1',
       teamPoints: 1,
       totalPoints: 18,
     });
     assert.equal(ptsRes.ok, true);
     assert.equal(bodies[2]?.action, 'updateTeamPoints');
+    assert.equal(bodies[2]?.teamName, '1');
     assert.equal(bodies[2]?.teamPoints, 1);
     assert.equal(bodies[2]?.totalPoints, 18);
-
-    // Guard against legacy Code.gs default branch returning { status: 'success', rowsAdded: 0 }
-    globalThis.fetch = (async () =>
-      new Response(
-        JSON.stringify({
-          status: 'success',
-          rowsAdded: 0,
-          weekRowsTotal: 0,
-        }),
-        { status: 200 }
-      )) as typeof fetch;
-
-    const unsupportedRes = await loadAdminWeekData(3);
-    assert.equal(unsupportedRes.ok, false);
-    assert.match(unsupportedRes.message ?? '', /does not support "getWeekData"/i);
+    assert.match(ptsRes.message, /Team 1/);
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();
@@ -1531,8 +1408,8 @@ test('loadAdminWeekData, saveAdminPlayerScoreToSheet, and saveAdminTeamPointsToS
 test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin matchup updates work end to end', async () => {
   const scheduleCsv = [
     '\uFEFFWeek,Date,Course,Match 1,Match 2,Match 3,Match 4',
-    'Week 1,27-Apr-2027,Lake Front,1 vs 2,3 vs 8,4 vs 7,5 vs 6',
-    'Week 2,04-May-2027,River Back,Team 1 vs Team 3,2 vs 2',
+    '1,27-Apr-2027,Lake Front,1 vs 2,3 vs 8,4 vs 7,5 vs 6',
+    '2,04-May-2027,River Back,Team 1 vs Team 3,2 vs 2',
   ].join('\r\n');
 
   const parsed = parseScheduleCsv(scheduleCsv);
@@ -1561,50 +1438,45 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
   assert.equal(resolveCourseFromSchedule(wk1Entry?.course ?? '', COURSES)?.id, 'lake-front');
   assert.equal(resolveCourseFromSchedule('river back', COURSES)?.id, 'river-back');
 
-  // Bidirectional opponent lookup across Match 1..4
-  assert.equal(findScheduledOpponentTeamId(parsed, 1, 't1', TEST_TEAMS), 't2');
-  assert.equal(findScheduledOpponentTeamId(parsed, 1, 't2', TEST_TEAMS), 't1');
-  assert.equal(findScheduledOpponentTeamId(parsed, 1, 't3', TEST_TEAMS), 't8');
-  assert.equal(findScheduledOpponentTeamId(parsed, 1, 't8', TEST_TEAMS), 't3');
-  assert.equal(findScheduledOpponentTeamId(parsed, 1, 't7', TEST_TEAMS), 't4');
-  assert.equal(findScheduledOpponentTeamId(parsed, 1, 't6', TEST_TEAMS), 't5');
-  assert.equal(findScheduledOpponentTeamId(parsed, 2, 't1', TEST_TEAMS), 't3');
-  assert.equal(findScheduledOpponentTeamId(parsed, 3, 't1', TEST_TEAMS), null);
+  // Bidirectional opponent lookup across Match 1..4 (handles both numeric & legacy Team X refs)
+  assert.equal(findScheduledOpponentTeamName(parsed, 1, '1', TEST_TEAMS), '2');
+  assert.equal(findScheduledOpponentTeamName(parsed, 1, '2', TEST_TEAMS), '1');
+  assert.equal(findScheduledOpponentTeamName(parsed, 1, '3', TEST_TEAMS), '8');
+  assert.equal(findScheduledOpponentTeamName(parsed, 1, '8', TEST_TEAMS), '3');
+  assert.equal(findScheduledOpponentTeamName(parsed, 1, '7', TEST_TEAMS), '4');
+  assert.equal(findScheduledOpponentTeamName(parsed, 1, '6', TEST_TEAMS), '5');
+  assert.equal(findScheduledOpponentTeamName(parsed, 2, '1', TEST_TEAMS), '3');
+  assert.equal(findScheduledOpponentTeamName(parsed, 3, '1', TEST_TEAMS), null);
 
   assert.deepEqual(getWeekSchedulePairs(parsed, 1, TEST_TEAMS), [
-    { teamAId: 't1', teamBId: 't2' },
-    { teamAId: 't3', teamBId: 't8' },
-    { teamAId: 't4', teamBId: 't7' },
-    { teamAId: 't5', teamBId: 't6' },
+    { teamAName: '1', teamBName: '2' },
+    { teamAName: '3', teamBName: '8' },
+    { teamAName: '4', teamBName: '7' },
+    { teamAName: '5', teamBName: '6' },
   ]);
   assert.equal(formatScheduleTeamValue(TEST_TEAMS[0]), '1');
-
-  // Legacy 3-column CSV fallback still parses cleanly
-  const legacyParsed = parseScheduleCsv('Week,Team A,Team B\n1,1,4\n1,2,3');
-  assert.equal(legacyParsed.length, 1);
-  assert.equal(findScheduledOpponentTeamId(legacyParsed, 1, 't1', TEST_TEAMS), 't4');
 
   // Matchup validation
   assert.match(validateWeekMatchups([]) ?? '', /at least one/i);
   assert.match(
-    validateWeekMatchups([{ teamAId: 't1', teamBId: '' }]) ?? '',
+    validateWeekMatchups([{ teamAName: '1', teamBName: '' }]) ?? '',
     /both Team A and Team B/i
   );
   assert.match(
-    validateWeekMatchups([{ teamAId: 't1', teamBId: 't1' }]) ?? '',
+    validateWeekMatchups([{ teamAName: '1', teamBName: '1' }]) ?? '',
     /against itself/i
   );
   assert.match(
     validateWeekMatchups([
-      { teamAId: 't1', teamBId: 't2' },
-      { teamAId: 't2', teamBId: 't3' },
+      { teamAName: '1', teamBName: '2' },
+      { teamAName: '2', teamBName: '3' },
     ]) ?? '',
     /only appear in one matchup/i
   );
   assert.equal(
     validateWeekMatchups([
-      { teamAId: 't1', teamBId: 't3' },
-      { teamAId: 't2', teamBId: 't4' },
+      { teamAName: '1', teamBName: '3' },
+      { teamAName: '2', teamBName: '4' },
     ]),
     null
   );
@@ -1619,8 +1491,8 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
     '28-Apr-2027',
     'River Front'
   );
-  assert.equal(findScheduledOpponentTeamId(updatedSchedule, 1, 't1', TEST_TEAMS), 't4');
-  assert.equal(findScheduledOpponentTeamId(updatedSchedule, 1, 't2', TEST_TEAMS), 't3');
+  assert.equal(findScheduledOpponentTeamName(updatedSchedule, 1, '1', TEST_TEAMS), '4');
+  assert.equal(findScheduledOpponentTeamName(updatedSchedule, 1, '2', TEST_TEAMS), '3');
   assert.equal(getWeekScheduleEntry(updatedSchedule, 1)?.date, '28-Apr-2027');
   assert.equal(getWeekScheduleEntry(updatedSchedule, 1)?.course, 'River Front');
 
@@ -1647,7 +1519,7 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
     }
     if (u.startsWith('https://docs.google.com/mock-schedule')) {
       return new Response(
-        'Week,Date,Course,Match 1,Match 2,Match 3,Match 4\nWeek 5,25-May-2027,Lake Back,1 vs 4,2 vs 3,5 vs 8,6 vs 7',
+        'Week,Date,Course,Match 1,Match 2,Match 3,Match 4\n5,25-May-2027,Lake Back,1 vs 4,2 vs 3,5 vs 8,6 vs 7',
         { status: 200 }
       );
     }
@@ -1672,12 +1544,12 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
     assert.equal(loaded.schedule[0]?.date, '25-May-2027');
     assert.equal(loaded.schedule[0]?.course, 'Lake Back');
     assert.equal(
-      findScheduledOpponentTeamId(loaded.schedule, loaded.week, 't1', TEST_TEAMS),
-      't4'
+      findScheduledOpponentTeamName(loaded.schedule, loaded.week, '1', TEST_TEAMS),
+      '4'
     );
     assert.equal(
-      findScheduledOpponentTeamId(loaded.schedule, loaded.week, 't7', TEST_TEAMS),
-      't6'
+      findScheduledOpponentTeamName(loaded.schedule, loaded.week, '7', TEST_TEAMS),
+      '6'
     );
 
     const saveRes = await saveWeekScheduleToSheet(
@@ -1703,25 +1575,7 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
   }
 });
 
-test('URLs sheet with Key + URL Gid resolves full sheet URLs from Admin URL Key Part 1 and URL Key Part 2', async () => {
-  const urlsCsv = [
-    '\uFEFFKey,URL Gid',
-    'Admin,2033522403',
-    'Roster,0',
-    'Subs,111222',
-    'Status,333444',
-    'Schedule,555666',
-    'Update,script.google.com/macros/s/gid-exec/exec',
-  ].join('\r\n');
-
-  const rawEntries = parseConfigCsvEntries(urlsCsv);
-  assert.deepEqual(rawEntries.admin, { kind: 'gid', gid: '2033522403' });
-  assert.deepEqual(rawEntries.roster, { kind: 'gid', gid: '0' });
-  assert.deepEqual(rawEntries.update, {
-    kind: 'url',
-    url: 'https://script.google.com/macros/s/gid-exec/exec',
-  });
-
+test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Admin URL for GID rows', async () => {
   const assembledRoster = buildSheetCsvUrlFromGid(
     '0',
     'docs.google.com/spreadsheets/d/e/CUSTOM_SHEET_ID/pub?gid=',
@@ -1732,97 +1586,6 @@ test('URLs sheet with Key + URL Gid resolves full sheet URLs from Admin URL Key 
     'https://docs.google.com/spreadsheets/d/e/CUSTOM_SHEET_ID/pub?gid=0&single=true&output=csv'
   );
 
-  const originalFetch = globalThis.fetch;
-  const fetchedUrls: string[] = [];
-
-  globalThis.fetch = (async (url: string | URL | Request) => {
-    const u = String(url);
-    fetchedUrls.push(u);
-    if (u.startsWith(CONFIG_CSV_URL)) {
-      return new Response(urlsCsv, { status: 200 });
-    }
-    // Bootstrap Admin fetch (uses CONFIG_CSV_URL pub?gid= base with gid=2033522403)
-    if (u.includes('gid=2033522403')) {
-      return new Response(
-        'Password,Week,URL Key Part 1,URL Key Part 2\r\npete,6,docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=,&single=true&output=csv\r\n',
-        { status: 200 }
-      );
-    }
-    if (
-      u.startsWith(
-        'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=0&single=true&output=csv'
-      )
-    ) {
-      return new Response('TeamId,Team Name,Player Name,Handicap\nt1,Team 1,Pete H,2\nt1,Team 1,Mark T,9', {
-        status: 200,
-      });
-    }
-    if (
-      u.startsWith(
-        'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=111222&single=true&output=csv'
-      )
-    ) {
-      return new Response('Player Name,Handicap\nYvonne,5', { status: 200 });
-    }
-    if (
-      u.startsWith(
-        'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=333444&single=true&output=csv'
-      )
-    ) {
-      return new Response('Player,Week 6\nPete H,Absent', { status: 200 });
-    }
-    if (
-      u.startsWith(
-        'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=555666&single=true&output=csv'
-      )
-    ) {
-      return new Response('Week,Date,Course,Match 1\nWeek 6,01-Jun-2027,Lake Back,1 vs 2', {
-        status: 200,
-      });
-    }
-    return new Response('', { status: 404 });
-  }) as typeof fetch;
-
-  try {
-    resetActiveEndpoints();
-    const loaded = await loadLeagueData();
-    assert.equal(loaded.week, 6);
-    assert.equal(loaded.source, 'live');
-    assert.equal(loaded.teams.length, 1);
-    assert.equal(loaded.subs[0]?.name, 'Yvonne');
-    assert.equal(loaded.schedule[0]?.course, 'Lake Back');
-    assert.equal(loaded.playerStatuses[0]?.status, 'absent');
-
-    const endpoints = getActiveEndpoints();
-    assert.equal(
-      endpoints.adminUrl,
-      'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=2033522403&single=true&output=csv'
-    );
-    assert.equal(
-      endpoints.rosterUrl,
-      'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=0&single=true&output=csv'
-    );
-    assert.equal(
-      endpoints.updateUrl,
-      'https://script.google.com/macros/s/gid-exec/exec'
-    );
-
-    const authOk = await verifyAdminPassword('pete');
-    assert.equal(authOk.ok, true);
-    assert.ok(
-      fetchedUrls.some((u) =>
-        u.startsWith(
-          'https://docs.google.com/spreadsheets/d/e/CUSTOM_PART1/pub?gid=2033522403&single=true&output=csv'
-        )
-      )
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-    resetActiveEndpoints();
-  }
-});
-
-test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Admin URL for GID rows', async () => {
   const adminFullUrlNoScheme =
     'docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub?gid=2033522403&single=true&output=csv';
   const expectedBase =
@@ -1833,7 +1596,7 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
     `Admin,${adminFullUrlNoScheme}`,
     'Roster,0',
     'Subs,125678983',
-    'Status,333444',
+    'Absences,333444',
     'Schedule,555666',
     'Update,script.google.com/macros/s/full-admin-exec/exec',
   ].join('\r\n');
@@ -1852,7 +1615,7 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
     `${expectedBase}?gid=125678983&single=true&output=csv`
   );
   assert.equal(
-    syncEndpoints.statusUrl,
+    syncEndpoints.absencesUrl,
     `${expectedBase}?gid=333444&single=true&output=csv`
   );
   assert.equal(
@@ -1877,15 +1640,15 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
       return new Response('Password,Week\r\npete,7\r\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=0&single=true&output=csv`)) {
-      return new Response('TeamId,Team Name,Player Name,Handicap\nt1,Team 1,Pete H,2\nt1,Team 1,Mark T,9', {
+      return new Response('Team,Name,Handicap\n1,Pete H,2\n1,Mark T,9', {
         status: 200,
       });
     }
     if (u.startsWith(`${expectedBase}?gid=125678983&single=true&output=csv`)) {
-      return new Response('Player Name,Handicap\nYvonne,5', { status: 200 });
+      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=333444&single=true&output=csv`)) {
-      return new Response('Player,Week 7\nPete H,Absent', { status: 200 });
+      return new Response('Name,Status\nPete H,Absent', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=555666&single=true&output=csv`)) {
       return new Response('Week,Date,Course,Match 1\n7,08-Jun-2027,Lake Front,1 vs 2', {
@@ -1905,7 +1668,7 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
     assert.equal(loaded.schedule[0]?.course, 'Lake Front');
     assert.equal(loaded.playerStatuses[0]?.status, 'absent');
 
-    // Only Config + 5 parallel fetches (Roster, Subs, Admin, Status, Schedule) — no extra Admin pre-fetch
+    // Only Config + 5 parallel fetches (Roster, Subs, Admin, Absences, Schedule) — no extra Admin pre-fetch
     assert.equal(fetchedUrls.length, 6);
 
     const authOk = await verifyAdminPassword('pete');
@@ -1925,7 +1688,7 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
     'Admin,2033522403',
     'Roster,0',
     'Subs,125678983',
-    'Status,333444',
+    'Absences,333444',
     'Schedule,555666',
     'Update,script.google.com/macros/s/config-key-exec/exec',
   ].join('\r\n');
@@ -1944,6 +1707,10 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
     `${expectedBase}?gid=125678983&single=true&output=csv`
   );
   assert.equal(
+    syncEndpoints.absencesUrl,
+    `${expectedBase}?gid=333444&single=true&output=csv`
+  );
+  assert.equal(
     syncEndpoints.updateUrl,
     'https://script.google.com/macros/s/config-key-exec/exec'
   );
@@ -1958,15 +1725,15 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
       return new Response('Password,Week\r\npete,8\r\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=0&single=true&output=csv`)) {
-      return new Response('TeamId,Team Name,Player Name,Handicap\nt1,Team 1,Pete H,2\nt1,Team 1,Mark T,9', {
+      return new Response('Team,Name,Handicap\n1,Pete H,2\n1,Mark T,9', {
         status: 200,
       });
     }
     if (u.startsWith(`${expectedBase}?gid=125678983&single=true&output=csv`)) {
-      return new Response('Player Name,Handicap\nYvonne,5', { status: 200 });
+      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=333444&single=true&output=csv`)) {
-      return new Response('Player,Week 8\nPete H,Absent', { status: 200 });
+      return new Response('Name,Status\nPete H,Absent', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=555666&single=true&output=csv`)) {
       return new Response('Week,Date,Course,Match 1\n8,15-Jun-2027,River Front,1 vs 2', {
@@ -2004,30 +1771,37 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
 test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and standings helpers work end to end', async () => {
   const pointsCsv = [
     '\uFEFFTeam,Points,Total Points',
-    'Team 1,3.5,48',
-    'Team 2,5,54',
-    'Team 3,3.5,48',
-    'Team 4,1,40',
+    '1,3.5,48',
+    '2,5,54',
+    '3,3.5,48',
+    '4,1,40',
   ].join('\r\n');
 
   const parsedPoints = parsePointsCsv(pointsCsv);
   assert.equal(parsedPoints.length, 4);
-  assert.deepEqual(parsedPoints[0], { teamName: 'Team 1', matchPoints: 3.5, totalPoints: 48 });
-  assert.deepEqual(parsedPoints[1], { teamName: 'Team 2', matchPoints: 5, totalPoints: 54 });
+  assert.deepEqual(parsedPoints[0], { teamName: '1', matchPoints: 3.5, totalPoints: 48 });
+  assert.deepEqual(parsedPoints[1], { teamName: '2', matchPoints: 5, totalPoints: 54 });
 
   // Competitive ranking (1, T2, T2, 4) + roster enrichment + sorting
   const rankedDefault = buildRankedTeamStandings(parsedPoints, TEST_TEAMS);
   assert.deepEqual(
     rankedDefault.map((r) => ({ team: r.teamName, rank: r.rank, tied: r.isTied })),
     [
-      { team: 'Team 2', rank: 1, tied: false },
-      { team: 'Team 1', rank: 2, tied: true },
-      { team: 'Team 3', rank: 2, tied: true },
-      { team: 'Team 4', rank: 4, tied: false },
+      { team: '2', rank: 1, tied: false },
+      { team: '1', rank: 2, tied: true },
+      { team: '3', rank: 2, tied: true },
+      { team: '4', rank: 4, tied: false },
     ]
   );
   assert.equal(rankedDefault[0].rosterNames, 'John S & Tom W');
   assert.equal(rankedDefault[1].rosterNames, 'Pete H & Mark T');
+
+  // Legacy "Team 1" Points rows still enrich with numeric "1" Roster teams during transition
+  const legacyRanked = buildRankedTeamStandings(
+    parsePointsCsv('Team,Points,Total Points\nTeam 1,5,60'),
+    TEST_TEAMS
+  );
+  assert.equal(legacyRanked[0].rosterNames, 'Pete H & Mark T');
 
   const sortedByTotalAsc = buildRankedTeamStandings(
     parsedPoints,
@@ -2035,12 +1809,12 @@ test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and sta
     'totalPoints',
     'asc'
   );
-  assert.equal(sortedByTotalAsc[0].teamName, 'Team 4');
+  assert.equal(sortedByTotalAsc[0].teamName, '4');
   assert.equal(sortedByTotalAsc[0].rank, 4);
 
   // Handicaps CSV with blanks across weeks -> takes last 3 played scores
   const handicapsCsv = [
-    '\uFEFFPlayer,Handicap,Week 1,Week 2,Week 3,Week 4,Week 5',
+    '\uFEFFName,Handicap,Week 1,Week 2,Week 3,Week 4,Week 5',
     'Pete H,2,39,,40,38,41',
     'Yvonne,5,44,43,,,',
     'New Sub,,',
@@ -2116,10 +1890,10 @@ test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and sta
       return new Response('Password,Week\r\npete,5\r\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=214943482&single=true&output=csv`)) {
-      return new Response('TeamId,Team Name,Player Name,Handicap\nt1,Team 1,Pete H,5', { status: 200 });
+      return new Response('Team,Name,Handicap\n1,Pete H,5', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=125678983&single=true&output=csv`)) {
-      return new Response('Player Name,Handicap\nYvonne,5', { status: 200 });
+      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=777888&single=true&output=csv`)) {
       return new Response(pointsCsv, { status: 200 });

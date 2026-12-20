@@ -4,6 +4,7 @@ import type {
   Team,
   TeamStanding,
 } from '../types/league';
+import { formatTeamLabel } from './uiHelpers';
 
 export type StandingsSortField = 'rank' | 'team' | 'matchPoints' | 'totalPoints';
 export type HandicapsSortField = 'sheet' | 'player' | 'handicap';
@@ -159,7 +160,7 @@ export function enrichAndFilterHandicaps(
       if (matchedTeam) {
         return {
           ...entry,
-          affiliation: matchedTeam,
+          affiliation: formatTeamLabel(matchedTeam),
           role: 'player' as const,
         };
       }

@@ -6,10 +6,12 @@ import {
   getLowestMatchHandicap,
   getRelativeHandicap,
 } from '../utils/scoring';
-import { MAX_HOLE_SCORE, MIN_HOLE_SCORE, SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
+import { formatTeamLabel, MAX_HOLE_SCORE, MIN_HOLE_SCORE, SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
+import shared from './shared.module.css';
 import styles from './HoleEntryPage.module.css';
 
 interface HoleEntryPageProps {
+  week: number | null;
   course: Course | null;
   activeHole: number;
   teamAInfo: Team | null;
@@ -24,6 +26,8 @@ interface HoleEntryPageProps {
   onGoScorecard: () => void;
   onExport: () => void;
   isExporting: boolean;
+  exportStatus: { ok: boolean; message: string } | null;
+  onDismissExportStatus: () => void;
 }
 
 function getTeamSlotScores(
@@ -38,6 +42,7 @@ function getTeamSlotScores(
 }
 
 export function HoleEntryPage({
+  week,
   course,
   activeHole,
   teamAInfo,
@@ -52,13 +57,18 @@ export function HoleEntryPage({
   onGoScorecard,
   onExport,
   isExporting,
+  exportStatus,
+  onDismissExportStatus,
 }: HoleEntryPageProps) {
   if (!course) {
     return (
-      <div className={styles.page}>
-        <div className={styles.emptyCard}>
+      <div className={shared.page}>
+        <div className={shared.headerRow}>
+          <h1 className={shared.pageTitle}>Hole Entry</h1>
+        </div>
+        <div className={shared.emptyCard}>
           <span>Select a course on Match Setup to start entering hole scores.</span>
-          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+          <button type="button" className={shared.primaryBtn} onClick={onGoSetup}>
             Go to Match Setup
           </button>
         </div>
@@ -66,18 +76,22 @@ export function HoleEntryPage({
     );
   }
 
+  const totalPar = course.pars.reduce((sum, p) => sum + p, 0);
   const par = course.pars[activeHole];
   const strokeIndex = course.strokeIndex[activeHole];
   const strokeIndexDisp = course.strokeIndexDisp[activeHole];
 
   const activePlayers = [...teamAPlayers, ...teamBPlayers];
+  const hasCurrentHoleScores = activePlayers.some(
+    (p) => scores[p.slotKey][activeHole] !== null
+  );
   const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
   const canExport = areAllNineHolesCompleted(activePlayers, scores);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
   const currentHolePoints = summary.holes[activeHole];
 
-  const teamALabel = teamAInfo?.name ?? 'Team A';
-  const teamBLabel = teamBInfo?.name ?? 'Team B';
+  const teamALabel = teamAInfo ? formatTeamLabel(teamAInfo.name) : 'Team A';
+  const teamBLabel = teamBInfo ? formatTeamLabel(teamBInfo.name) : 'Team B';
 
   const isHoleScoredForAll = (holeIdx: number): boolean => {
     if (activePlayers.length === 0) return false;
@@ -95,8 +109,17 @@ export function HoleEntryPage({
   };
 
   return (
-    <div className={styles.page}>
-      <section className={styles.holeNavCard} aria-label="Hole navigation">
+    <div className={shared.page}>
+      <div className={shared.headerRow}>
+        <h1 className={shared.pageTitle}>Hole Entry</h1>
+        <div className={shared.courseMeta}>
+          {week !== null ? `Week ${week} · ` : ''}
+          {course.name} · Par {totalPar}
+        </div>
+      </div>
+
+      {activePlayers.length > 0 && (
+        <section className={styles.holeNavCard} aria-label="Hole navigation">
         <div className={styles.holeNavTop}>
           <button
             type="button"
@@ -123,7 +146,7 @@ export function HoleEntryPage({
 
           <div className={styles.holeHeaderInfo}>
             <h1 className={styles.holeTitle}>
-              {course.name} · Hole {activeHole + 1}
+              Hole {activeHole + 1}
             </h1>
             <div className={styles.holeMeta}>
               Par {par} · Stroke Index {strokeIndexDisp}
@@ -204,7 +227,8 @@ export function HoleEntryPage({
             );
           })}
         </div>
-      </section>
+        </section>
+      )}
 
       {teamAInfo && teamAPlayers.length === 0 && teamBPlayers.length > 0 && (
         <div className={styles.noShowNotice}>
@@ -218,9 +242,9 @@ export function HoleEntryPage({
       )}
 
       {activePlayers.length === 0 ? (
-        <div className={styles.emptyCard}>
-          <span>No active players selected. Update teams or attendance on Match Setup to enter player scores.</span>
-          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+        <div className={shared.emptyCard}>
+          <span>No teams selected. Select on the Match Setup to record scores.</span>
+          <button type="button" className={shared.primaryBtn} onClick={onGoSetup}>
             Go to Match Setup
           </button>
         </div>
@@ -264,7 +288,7 @@ export function HoleEntryPage({
                   </div>
                   <div className={styles.playerSubRow}>
                     <span className={isTeamA ? styles.teamLabelA : styles.teamLabelB}>
-                      {player.teamName}
+                      {formatTeamLabel(player.teamName)}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className={isTeamA ? styles.hcpLabelA : styles.hcpLabelB}>
@@ -393,28 +417,55 @@ export function HoleEntryPage({
         </section>
       )}
 
-      <footer className={styles.footerActions}>
-        <div className={styles.footerLeft}>
-          <button type="button" className={styles.secondaryBtn} onClick={onClearRequest}>
-            Clear
-          </button>
-          <button type="button" className={styles.primaryBtn} onClick={onGoScorecard}>
-            Scorecard
-          </button>
-        </div>
+      {activePlayers.length > 0 && (
+        <footer className={shared.footerActions}>
+          <div className={shared.footerLeft}>
+            <button type="button" className={shared.primaryBtn} onClick={onGoScorecard}>
+              Scorecard
+            </button>
+            {hasCurrentHoleScores && (
+              <button type="button" className={shared.secondaryBtn} onClick={onClearRequest}>
+                Clear
+              </button>
+            )}
+          </div>
 
-        {canExport && (
-          <button
-            id="hole-export-btn"
-            type="button"
-            className={styles.exportBtn}
-            disabled={isExporting}
-            onClick={onExport}
-          >
-            {isExporting ? 'Exporting...' : 'Export'}
-          </button>
-        )}
-      </footer>
+          {(exportStatus || canExport) && (
+            <div className={shared.footerRight}>
+              {exportStatus && (
+                <div
+                  role={exportStatus.ok ? 'status' : 'alert'}
+                  className={`export-banner ${
+                    exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
+                  } ${shared.inlineExportBanner}`}
+                >
+                  <span>{exportStatus.message}</span>
+                  <button
+                    type="button"
+                    className="export-banner-close"
+                    aria-label="Dismiss export notice"
+                    onClick={onDismissExportStatus}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {canExport && (
+                <button
+                  id="hole-export-btn"
+                  type="button"
+                  className={shared.exportBtn}
+                  disabled={isExporting}
+                  onClick={onExport}
+                >
+                  {isExporting ? 'Exporting...' : 'Export'}
+                </button>
+              )}
+            </div>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

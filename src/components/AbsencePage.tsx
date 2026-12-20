@@ -5,6 +5,8 @@ import type {
   PlayerStatusRecord,
   Team,
 } from '../types/league';
+import { formatTeamLabel } from '../utils/uiHelpers';
+import shared from './shared.module.css';
 import styles from './AbsencePage.module.css';
 
 const AVAILABLE_WEEKS_COUNT = 20;
@@ -83,7 +85,7 @@ export function AbsencePage({
           name: p.name,
           role: 'player',
           teamName: team.name,
-          label: `${p.name} (${team.name})`,
+          label: `${p.name} (${formatTeamLabel(team.name)})`,
         });
       }
     }
@@ -177,11 +179,11 @@ export function AbsencePage({
   };
 
   return (
-    <div className={styles.page}>
-      <div className={styles.headerRow}>
-        <h1 className={styles.pageTitle}>Player Status</h1>
-        <div className={styles.headerMetaGroup}>
-          <span className={styles.weekMeta}>
+    <div className={shared.page}>
+      <div className={shared.headerRow}>
+        <h1 className={shared.pageTitle}>Absences</h1>
+        <div className={shared.headerMetaGroup}>
+          <span className={shared.weekMeta}>
             {isLoading
               ? 'Loading...'
               : week !== null
@@ -191,7 +193,7 @@ export function AbsencePage({
           <button
             id="absence-refresh-btn"
             type="button"
-            className={styles.refreshBtn}
+            className={shared.headerBtn}
             disabled={isLoading || isSaving}
             onClick={onRefresh}
           >
@@ -201,8 +203,8 @@ export function AbsencePage({
       </div>
 
       <section className={styles.card} aria-label="Update Weekly Status">
-        <h2 className={styles.cardHeading}>
-          {activeWeek !== null ? `Week ${activeWeek} Attendance` : 'Weekly Attendance'}
+        <h2 className={shared.cardHeading}>
+          {activeWeek !== null ? `Attendance` : 'Weekly Attendance'}
         </h2>
 
         <form onSubmit={handleSubmit} className={styles.field}>
@@ -324,7 +326,7 @@ export function AbsencePage({
             <button
               id="save-status-btn"
               type="submit"
-              className={styles.saveBtn}
+              className={`${shared.primaryBtn} ${styles.saveBtn}`}
               disabled={!selectedPerson || activeWeek === null || isSaving}
             >
               {isSaving ? 'Saving...' : 'Save Status'}
@@ -334,8 +336,8 @@ export function AbsencePage({
       </section>
 
       <section className={styles.card} aria-label="Absent Players and Subs">
-        <div className={styles.cardHeadingRow}>
-          <h2 className={styles.cardHeading}>
+        <div className={shared.cardHeadingRow}>
+          <h2 className={shared.cardHeading}>
             {activeWeek !== null ? `Absent for Week ${activeWeek}` : 'Absent This Week'}
           </h2>
           <span className={styles.countText}>
@@ -356,7 +358,11 @@ export function AbsencePage({
                 <div className={styles.absentIdentity}>
                   <span className={styles.absentName}>{rec.playerName}</span>
                   <span className={styles.absentMeta}>
-                    {rec.role === 'sub' ? 'Sub' : rec.teamName || 'Player'}
+                    {rec.role === 'sub'
+                      ? 'Sub'
+                      : rec.teamName
+                        ? formatTeamLabel(rec.teamName)
+                        : 'Player'}
                   </span>
                 </div>
                 <button

@@ -1,4 +1,12 @@
-export type PageId = 'match' | 'card' | 'hole' | 'summary' | 'standings' | 'absence' | 'admin';
+export type PageId =
+  | 'match'
+  | 'card'
+  | 'hole'
+  | 'summary'
+  | 'standings'
+  | 'handicaps'
+  | 'absence'
+  | 'admin';
 
 export type SlotKey = 'A0' | 'A1' | 'B0' | 'B1';
 
@@ -18,7 +26,6 @@ export interface Player {
 }
 
 export interface Team {
-  id: string;
   name: string;
   players: Player[];
 }
@@ -29,14 +36,13 @@ export interface TeamSlotConfig {
 }
 
 export interface TeamSetup {
-  teamId: string;
+  teamName: string;
   slots: [TeamSlotConfig, TeamSlotConfig];
 }
 
 export interface ActivePlayer {
   slotKey: SlotKey;
   side: TeamSide;
-  teamId: string;
   teamName: string;
   name: string;
   handicap: number;
@@ -176,7 +182,6 @@ export interface AdminWeekExportPayload {
 
 export interface AdminAddPlayerPayload {
   action: 'addRosterPlayer';
-  teamId: string;
   teamName: string;
   playerName: string;
   handicap: number;
@@ -221,7 +226,6 @@ export interface AdminGetWeekDataPayload {
 export interface AdminUpsertScorePayload {
   action: 'upsertPlayerScore';
   week: number;
-  teamId: string;
   teamName: string;
   playerName: string;
   adjGrossTotal: number;
@@ -231,7 +235,6 @@ export interface AdminUpsertScorePayload {
 export interface AdminUpdateTeamPointsPayload {
   action: 'updateTeamPoints';
   week: number;
-  teamId: string;
   teamName: string;
   teamPoints: number;
   totalPoints: number;
@@ -259,6 +262,12 @@ export interface AdminUpdateSchedulePayload {
   updatedAt: string;
 }
 
+export interface AdminSendWeeklyEmailPayload {
+  action: 'sendWeeklyEmail';
+  week: number | null;
+  updatedAt: string;
+}
+
 export interface TeamStanding {
   teamName: string;
   matchPoints: number;
@@ -275,5 +284,19 @@ export interface PlayerHandicapEntry {
   handicap: number | null;
   recentScores: PlayerRecentScore[];
   sheetOrder: number;
+}
+
+export type AdminFeedbackSection =
+  | 'email'
+  | 'subs'
+  | 'players'
+  | 'week'
+  | 'schedule'
+  | 'scores';
+
+export interface AdminFeedback {
+  section: AdminFeedbackSection;
+  ok: boolean;
+  message: string;
 }
 

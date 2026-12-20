@@ -42,7 +42,7 @@ function AdminPasswordDialogInner({
           Admin Access
         </h2>
         <p className={styles.meta}>
-          Enter the league admin password to manage the current week, roster, and substitutes.
+          Enter the league admin password to manage the current week, roster, substitutes, scores and points.
         </p>
 
         <div className={styles.field}>

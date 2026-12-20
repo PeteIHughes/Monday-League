@@ -14,18 +14,12 @@ import type {
 export const MAX_PLAYERS_PER_TEAM = 2;
 
 export interface NextTeamSuggestion {
-  teamId: string;
   teamName: string;
 }
 
 export function getNextTeamSuggestion(teams: Team[]): NextTeamSuggestion {
   let maxNum = 0;
   for (const team of teams) {
-    const idMatch = team.id.match(/(\d+)/);
-    if (idMatch) {
-      const n = Number.parseInt(idMatch[1], 10);
-      if (Number.isInteger(n) && n > maxNum) maxNum = n;
-    }
     const nameMatch = team.name.match(/(\d+)/);
     if (nameMatch) {
       const n = Number.parseInt(nameMatch[1], 10);
@@ -34,8 +28,7 @@ export function getNextTeamSuggestion(teams: Team[]): NextTeamSuggestion {
   }
   const nextNum = maxNum + 1;
   return {
-    teamId: `t${nextNum}`,
-    teamName: `Team ${nextNum}`,
+    teamName: String(nextNum),
   };
 }
 
@@ -68,28 +61,28 @@ export function getRequiredRemovalCount(existingPlayersCount: number): number {
 
 export function applyRosterAddition(
   teams: Team[],
-  teamId: string,
   teamName: string,
   playerName: string,
   handicap: number,
   removePlayerNames: string[] = []
 ): Team[] {
-  const cleanId = teamId.trim();
-  const cleanTeamName = teamName.trim() || cleanId;
+  const cleanTeamName = teamName.trim();
   const cleanPlayerName = playerName.trim();
-  if (!cleanId || !cleanPlayerName) return teams;
+  if (!cleanTeamName || !cleanPlayerName) return teams;
 
   const removeSet = new Set(
     removePlayerNames.map((n) => n.trim().toLowerCase()).filter(Boolean)
   );
   const newPlayer: Player = { name: cleanPlayerName, handicap };
-  const existingIdx = teams.findIndex((t) => t.id === cleanId);
+  const targetTeamLower = cleanTeamName.toLowerCase();
+  const existingIdx = teams.findIndex(
+    (t) => t.name.trim().toLowerCase() === targetTeamLower
+  );
 
   if (existingIdx === -1) {
     return [
       ...teams,
       {
-        id: cleanId,
         name: cleanTeamName,
         players: [newPlayer],
       },
@@ -160,15 +153,15 @@ export function reconcileMatchSetupWithRoster(
     side: 'A' | 'B',
     setup: TeamSetup
   ): TeamSetup => {
-    if (!setup.teamId) return setup;
-    const teamExists = teams.some((t) => t.id === setup.teamId);
+    if (!setup.teamName) return setup;
+    const teamExists = teams.some((t) => t.name === setup.teamName);
     if (!teamExists) {
       changed = true;
       if (nextScores === scores) nextScores = { ...scores };
       nextScores[`${side}0` as SlotKey] = Array(9).fill(null);
       nextScores[`${side}1` as SlotKey] = Array(9).fill(null);
       return {
-        teamId: '',
+        teamName: '',
         slots: [
           { isNoShow: false, subName: null },
           { isNoShow: false, subName: null },
@@ -328,18 +321,12 @@ export function resolveTeamFromScheduleRef(ref: string, teams: Team[]): Team | n
   if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
 
-  const byId = teams.find((t) => t.id.trim().toLowerCase() === lower);
-  if (byId) return byId;
-
   const byName = teams.find((t) => t.name.trim().toLowerCase() === lower);
   if (byName) return byName;
 
   const refNum = extractTeamNumber(trimmed);
   if (refNum !== null) {
-    const byNum = teams.find(
-      (t) =>
-        extractTeamNumber(t.id) === refNum || extractTeamNumber(t.name) === refNum
-    );
+    const byNum = teams.find((t) => extractTeamNumber(t.name) === refNum);
     if (byNum) return byNum;
   }
 
@@ -347,7 +334,7 @@ export function resolveTeamFromScheduleRef(ref: string, teams: Team[]): Team | n
 }
 
 export function formatScheduleTeamValue(team: Team): string {
-  const num = extractTeamNumber(team.id) ?? extractTeamNumber(team.name);
+  const num = extractTeamNumber(team.name);
   return num !== null ? String(num) : team.name.trim();
 }
 
@@ -381,23 +368,23 @@ export function getWeekScheduleEntry(
   return schedule.find((item) => item.week === week) ?? null;
 }
 
-export function findScheduledOpponentTeamId(
+export function findScheduledOpponentTeamName(
   schedule: WeekSchedule[],
   week: number | null,
-  selectedTeamId: string,
+  selectedTeamName: string,
   teams: Team[]
 ): string | null {
-  if (week === null || !selectedTeamId) return null;
+  if (week === null || !selectedTeamName) return null;
   const entry = getWeekScheduleEntry(schedule, week);
   if (!entry) return null;
 
   for (const matchup of entry.matchups) {
     const teamA = resolveTeamFromScheduleRef(matchup.teamA, teams);
     const teamB = resolveTeamFromScheduleRef(matchup.teamB, teams);
-    if (!teamA || !teamB || teamA.id === teamB.id) continue;
+    if (!teamA || !teamB || teamA.name === teamB.name) continue;
 
-    if (teamA.id === selectedTeamId) return teamB.id;
-    if (teamB.id === selectedTeamId) return teamA.id;
+    if (teamA.name === selectedTeamName) return teamB.name;
+    if (teamB.name === selectedTeamName) return teamA.name;
   }
 
   return null;
@@ -407,18 +394,18 @@ export function getWeekSchedulePairs(
   schedule: WeekSchedule[],
   week: number,
   teams: Team[]
-): Array<{ teamAId: string; teamBId: string }> {
+): Array<{ teamAName: string; teamBName: string }> {
   const entry = getWeekScheduleEntry(schedule, week);
   if (!entry) return [];
 
-  const pairs: Array<{ teamAId: string; teamBId: string }> = [];
+  const pairs: Array<{ teamAName: string; teamBName: string }> = [];
   for (const matchup of entry.matchups) {
     const teamA = resolveTeamFromScheduleRef(matchup.teamA, teams);
     const teamB = resolveTeamFromScheduleRef(matchup.teamB, teams);
     if (teamA || teamB) {
       pairs.push({
-        teamAId: teamA?.id ?? '',
-        teamBId: teamB?.id ?? '',
+        teamAName: teamA?.name ?? '',
+        teamBName: teamB?.name ?? '',
       });
     }
   }
@@ -426,26 +413,26 @@ export function getWeekSchedulePairs(
 }
 
 export function validateWeekMatchups(
-  pairs: Array<{ teamAId: string; teamBId: string }>
+  pairs: Array<{ teamAName: string; teamBName: string }>
 ): string | null {
-  const nonEmptyPairs = pairs.filter((p) => p.teamAId || p.teamBId);
+  const nonEmptyPairs = pairs.filter((p) => p.teamAName || p.teamBName);
   if (nonEmptyPairs.length === 0) {
     return 'Please select at least one matchup for this week.';
   }
 
   const seenTeams = new Set<string>();
   for (const pair of nonEmptyPairs) {
-    if (!pair.teamAId || !pair.teamBId) {
+    if (!pair.teamAName || !pair.teamBName) {
       return 'Each matchup must have both Team A and Team B selected.';
     }
-    if (pair.teamAId === pair.teamBId) {
+    if (pair.teamAName === pair.teamBName) {
       return 'A team cannot be scheduled to play against itself.';
     }
-    if (seenTeams.has(pair.teamAId) || seenTeams.has(pair.teamBId)) {
+    if (seenTeams.has(pair.teamAName) || seenTeams.has(pair.teamBName)) {
       return 'Each team can only appear in one matchup for the week.';
     }
-    seenTeams.add(pair.teamAId);
-    seenTeams.add(pair.teamBId);
+    seenTeams.add(pair.teamAName);
+    seenTeams.add(pair.teamBName);
   }
 
   return null;

@@ -17,28 +17,16 @@ function handleSetCurrentWeek(ss, data) {
   }
 
   const adminSheet = getSheetByNames(ss, ["Admin"]);
-  if (adminSheet) {
-    let weekCol = findAdminWeekColumn_(adminSheet);
-    if (weekCol === -1) {
-      weekCol = Math.max(adminSheet.getLastColumn(), 1) + 1;
-      adminSheet.getRange(1, weekCol).setValue("Week");
-    }
-    adminSheet.getRange(2, weekCol).setValue(weekNum);
-
-    return {
-      status: "success",
-      action: "setCurrentWeek",
-      week: weekNum,
-      label: String(weekNum),
-    };
+  if (!adminSheet) {
+    throw new Error('Could not find an "Admin" tab in the spreadsheet.');
   }
 
-  const weekSheet = getSheetByNames(ss, ["Week"]);
-  if (!weekSheet) {
-    throw new Error('Could not find an "Admin" or "Week" tab in the spreadsheet.');
+  let weekCol = findAdminWeekColumn_(adminSheet);
+  if (weekCol === -1) {
+    weekCol = Math.max(adminSheet.getLastColumn(), 1) + 1;
+    adminSheet.getRange(1, weekCol).setValue("Week");
   }
-
-  weekSheet.getRange("A2").setValue(weekNum);
+  adminSheet.getRange(2, weekCol).setValue(weekNum);
 
   return {
     status: "success",
@@ -205,7 +193,7 @@ function updateHandicapsTab(ss, tabName, week, weekRows) {
     }
   });
 
-  // Col 1 = Player, Col 2 = Handicap, Col 3+ = weekly scores
+  // Col 1 = Name, Col 2 = Handicap, Col 3+ = weekly scores
   const lastCol = hcpSheet.getLastColumn();
   let targetCol = Math.max(3, lastCol + 1);
 
@@ -232,28 +220,16 @@ function updateHandicapsTab(ss, tabName, week, weekRows) {
   hcpSheet.getRange(2, targetCol, lastRow - 1, 1).setValues(newColValues);
 }
 
-function advanceWeekTab(ss, tabName) {
+function advanceWeekTab(ss) {
   const adminSheet = getSheetByNames(ss, ["Admin"]);
-  if (adminSheet) {
-    const weekCol = findAdminWeekColumn_(adminSheet);
-    if (weekCol !== -1) {
-      const cell = adminSheet.getRange(2, weekCol);
-      const currentNum = parseWeekNumber(cell.getValue());
-      if (!isNaN(currentNum) && currentNum >= 1) {
-        cell.setValue(currentNum + 1);
-      }
-      return;
-    }
-  }
+  if (!adminSheet) return;
 
-  const fallbackTab =
-    tabName && tabName.trim().toLowerCase() !== "admin" ? tabName : "Week";
-  const weekSheet = getSheetByNames(ss, [fallbackTab]);
-  if (!weekSheet) return;
+  const weekCol = findAdminWeekColumn_(adminSheet);
+  if (weekCol === -1) return;
 
-  const cell = weekSheet.getRange("A2");
+  const cell = adminSheet.getRange(2, weekCol);
   const currentNum = parseWeekNumber(cell.getValue());
-  if (isNaN(currentNum) || currentNum < 1) return;
-
-  cell.setValue(currentNum + 1);
+  if (!isNaN(currentNum) && currentNum >= 1) {
+    cell.setValue(currentNum + 1);
+  }
 }

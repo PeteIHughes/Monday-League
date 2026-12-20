@@ -7,7 +7,8 @@ import {
   getLowestMatchHandicap,
   getRelativeHandicap,
 } from '../utils/scoring';
-import { SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
+import { formatTeamLabel, SCORE_OPTIONS, toneClass } from '../utils/uiHelpers';
+import shared from './shared.module.css';
 import styles from './ScorecardPage.module.css';
 
 interface ScorecardPageProps {
@@ -25,6 +26,8 @@ interface ScorecardPageProps {
   onClearRequest: () => void;
   onExport: () => void;
   isExporting: boolean;
+  exportStatus: { ok: boolean; message: string } | null;
+  onDismissExportStatus: () => void;
 }
 
 export function ScorecardPage({
@@ -42,16 +45,18 @@ export function ScorecardPage({
   onClearRequest,
   onExport,
   isExporting,
+  exportStatus,
+  onDismissExportStatus,
 }: ScorecardPageProps) {
   if (!course) {
     return (
-      <div className={styles.page}>
-        <div className={styles.headerRow}>
-          <h1 className={styles.pageTitle}>Scorecard</h1>
+      <div className={shared.page}>
+        <div className={shared.headerRow}>
+          <h1 className={shared.pageTitle}>Scorecard</h1>
         </div>
-        <div className={styles.emptyCard}>
+        <div className={shared.emptyCard}>
           <span>Select a course on Match Setup to view the scorecard.</span>
-          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+          <button type="button" className={shared.primaryBtn} onClick={onGoSetup}>
             Go to Match Setup
           </button>
         </div>
@@ -61,25 +66,28 @@ export function ScorecardPage({
 
   const totalPar = course.pars.reduce((sum, p) => sum + p, 0);
   const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
+  const hasEnteredScores = activePlayers.some((p) =>
+    scores[p.slotKey].some((v) => v !== null)
+  );
   const canExport = areAllNineHolesCompleted(activePlayers, scores);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
-  const teamALabel = teamAInfo?.name ?? 'Team A';
-  const teamBLabel = teamBInfo?.name ?? 'Team B';
+  const teamALabel = teamAInfo ? formatTeamLabel(teamAInfo.name) : 'Team A';
+  const teamBLabel = teamBInfo ? formatTeamLabel(teamBInfo.name) : 'Team B';
 
   return (
-    <div className={styles.page}>
-      <div className={styles.headerRow}>
-        <h1 className={styles.pageTitle}>Scorecard</h1>
-        <div className={styles.courseMeta}>
+    <div className={shared.page}>
+      <div className={shared.headerRow}>
+        <h1 className={shared.pageTitle}>Scorecard</h1>
+        <div className={shared.courseMeta}>
           {week !== null ? `Week ${week} · ` : ''}
           {course.name} · Par {totalPar}
         </div>
       </div>
 
       {activePlayers.length === 0 ? (
-        <div className={styles.emptyCard}>
-          <span>No active players selected. Update teams or attendance on Match Setup to record scores.</span>
-          <button type="button" className={styles.primaryBtn} onClick={onGoSetup}>
+        <div className={shared.emptyCard}>
+          <span>No teams selected. Select on the Match Setup to record scores.</span>
+          <button type="button" className={shared.primaryBtn} onClick={onGoSetup}>
             Go to Match Setup
           </button>
         </div>
@@ -162,7 +170,7 @@ export function ScorecardPage({
                         <span className={styles.playerName}>{player.name}</span>
                         <span className={styles.playerMeta}>
                           <span className={isTeamA ? styles.teamLabelA : styles.teamLabelB}>
-                            {player.teamName}
+                            {formatTeamLabel(player.teamName)}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className={isTeamA ? styles.hcpLabelA : styles.hcpLabelB}>
@@ -341,47 +349,76 @@ export function ScorecardPage({
         </div>
       )}
 
-      <div
-        className={styles.bottomTotalsBar}
-        aria-label="Match points summary"
-        data-testid="card-total-points"
-      >
-        <span className={styles.bottomTotalsLabel}>
-          Match Points ({summary.completedHolesCount} of 9 Holes)
-        </span>
-        <div className={styles.bottomTotalsScore}>
-          <span className={styles.pointsTeamA}>{teamALabel}</span>
-          <span className={styles.scorePair}>
-            <span className={styles.pointsTeamA}>{summary.totalPointsA}</span>
-            <span className={styles.pointsDivider} aria-hidden="true">/</span>
-            <span className={styles.pointsTeamB}>{summary.totalPointsB}</span>
+      {activePlayers.length > 0 && (
+        <div
+          className={styles.bottomTotalsBar}
+          aria-label="Match points summary"
+          data-testid="card-total-points"
+        >
+          <span className={styles.bottomTotalsLabel}>
+            Match Points ({summary.completedHolesCount} of 9 Holes)
           </span>
-          <span className={styles.pointsTeamB}>{teamBLabel}</span>
+          <div className={styles.bottomTotalsScore}>
+            <span className={styles.pointsTeamA}>{teamALabel}</span>
+            <span className={styles.scorePair}>
+              <span className={styles.pointsTeamA}>{summary.totalPointsA}</span>
+              <span className={styles.pointsDivider} aria-hidden="true">/</span>
+              <span className={styles.pointsTeamB}>{summary.totalPointsB}</span>
+            </span>
+            <span className={styles.pointsTeamB}>{teamBLabel}</span>
+          </div>
         </div>
-      </div>
+      )}
 
-      <footer className={styles.footerActions}>
-        <div className={styles.footerLeft}>
-          <button type="button" className={styles.primaryBtn} onClick={onBackToHoleEntry}>
-            Hole Entry
-          </button>
-          <button type="button" className={styles.secondaryBtn} onClick={onClearRequest}>
-            Clear
-          </button>
-        </div>
+      {activePlayers.length > 0 && (
+        <footer className={shared.footerActions}>
+          <div className={shared.footerLeft}>
+            <button type="button" className={shared.primaryBtn} onClick={onBackToHoleEntry}>
+              Hole Scores
+            </button>
+            {hasEnteredScores && (
+              <button type="button" className={shared.secondaryBtn} onClick={onClearRequest}>
+                Clear
+              </button>
+            )}
+          </div>
 
-        {canExport && (
-          <button
-            id="card-export-btn"
-            type="button"
-            className={styles.exportBtn}
-            disabled={isExporting}
-            onClick={onExport}
-          >
-            {isExporting ? 'Exporting...' : 'Export'}
-          </button>
-        )}
-      </footer>
+          {(exportStatus || canExport) && (
+            <div className={shared.footerRight}>
+              {exportStatus && (
+                <div
+                  role={exportStatus.ok ? 'status' : 'alert'}
+                  className={`export-banner ${
+                    exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
+                  } ${shared.inlineExportBanner}`}
+                >
+                  <span>{exportStatus.message}</span>
+                  <button
+                    type="button"
+                    className="export-banner-close"
+                    aria-label="Dismiss export notice"
+                    onClick={onDismissExportStatus}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {canExport && (
+                <button
+                  id="card-export-btn"
+                  type="button"
+                  className={shared.exportBtn}
+                  disabled={isExporting}
+                  onClick={onExport}
+                >
+                  {isExporting ? 'Exporting...' : 'Export'}
+                </button>
+              )}
+            </div>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

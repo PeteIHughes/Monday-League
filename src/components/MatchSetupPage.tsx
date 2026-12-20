@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { Course, Player, Team, TeamSetup, TeamSide } from '../types/league';
+import { formatTeamLabel } from '../utils/uiHelpers';
+import shared from './shared.module.css';
 import styles from './MatchSetupPage.module.css';
 
 interface MatchSetupPageProps {
@@ -17,7 +19,7 @@ interface MatchSetupPageProps {
   showNoShowExport: boolean;
   isExporting: boolean;
   onCourseChange: (courseId: string) => void;
-  onTeamChange: (side: TeamSide, teamId: string) => void;
+  onTeamChange: (side: TeamSide, teamName: string) => void;
   onSlotAttendanceChange: (side: TeamSide, slotIndex: 0 | 1, isNoShow: boolean) => void;
   onSlotSubChange: (side: TeamSide, slotIndex: 0 | 1, subName: string | null) => void;
   onClearRequest: () => void;
@@ -57,6 +59,13 @@ export function MatchSetupPage({
     }
   }
 
+  const hasAnyTeamSelected =
+    teams.some((t) => t.name === teamA.teamName) ||
+    teams.some((t) => t.name === teamB.teamName);
+  const areTeamsSelected =
+    teams.some((t) => t.name === teamA.teamName) &&
+    teams.some((t) => t.name === teamB.teamName);
+
   const handleEnterClick = () => {
     if (!selectedCourse) {
       setSetupError('Please select a course before entering scores.');
@@ -66,12 +75,8 @@ export function MatchSetupPage({
     onEnterScores();
   };
 
-  const renderTeamPanel = (
-    side: TeamSide,
-    setup: TeamSetup,
-    otherTeamId: string
-  ) => {
-    const team = teams.find((t) => t.id === setup.teamId) ?? null;
+  const renderTeamPanel = (side: TeamSide, setup: TeamSetup) => {
+    const team = teams.find((t) => t.name === setup.teamName) ?? null;
     const activeCount = team
       ? setup.slots.filter((s) => !s.isNoShow || Boolean(s.subName)).length
       : null;
@@ -95,24 +100,34 @@ export function MatchSetupPage({
         </div>
 
         <div className={styles.field}>
-          <select
-            id={`select-team-${side}`}
-            aria-label={`Team ${side}`}
-            className={styles.select}
-            value={setup.teamId}
-            onChange={(e) => onTeamChange(side, e.target.value)}
-          >
-            <option value="">--Select Team--</option>
-            {teams.map((t) => (
-              <option
-                key={t.id}
-                value={t.id}
-                disabled={Boolean(otherTeamId) && t.id === otherTeamId}
-              >
-                {t.name} ({t.players.map((p) => p.name).join(' & ')})
-              </option>
-            ))}
-          </select>
+          {side === 'A' ? (
+            <select
+              id="select-team-A"
+              aria-label="Team A"
+              className={styles.select}
+              value={setup.teamName}
+              onChange={(e) => onTeamChange('A', e.target.value)}
+            >
+              <option value="">--Select Team--</option>
+              {teams.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {formatTeamLabel(t.name)} ({t.players.map((p) => p.name).join(' & ')})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div
+              id="team-B-display"
+              className={`${styles.teamDisplay} ${!team ? styles.teamDisplayMuted : ''}`}
+              aria-labelledby="team-B-heading"
+            >
+              {team
+                ? `${formatTeamLabel(team.name)} (${team.players.map((p) => p.name).join(' & ')})`
+                : teamA.teamName
+                  ? 'No scheduled opponent'
+                  : 'Scheduled opponent'}
+            </div>
+          )}
         </div>
 
         {team && (
@@ -227,13 +242,12 @@ export function MatchSetupPage({
   };
 
   return (
-    <div className={styles.page}>
-      <div className={styles.pageHeader}>
-        <h1 className={styles.pageTitle}>Match Setup</h1>
+    <div className={shared.page}>
+      <div className={shared.headerRow}>
+        <h1 className={shared.pageTitle}>Match Setup</h1>
       </div>
 
       <section className={styles.card} aria-label="Week and Course Selection">
-        <h2 className={styles.cardHeading}>Match Details</h2>
         <div className={styles.controlsGrid}>
           <div className={styles.field}>
             <span id="week-display-label" className={styles.label}>
@@ -284,8 +298,8 @@ export function MatchSetupPage({
       </section>
 
       <div className={styles.teamsGrid}>
-        {renderTeamPanel('A', teamA, teamB.teamId)}
-        {renderTeamPanel('B', teamB, teamA.teamId)}
+        {renderTeamPanel('A', teamA)}
+        {renderTeamPanel('B', teamB)}
       </div>
 
       {setupError && (
@@ -294,25 +308,40 @@ export function MatchSetupPage({
         </p>
       )}
 
-      <div className={styles.actionsBar}>
-        <button type="button" className={styles.clearBtn} onClick={onClearRequest}>
-          Clear
-        </button>
-        {showNoShowExport && (
-          <button
-            id="setup-export-noshow-btn"
-            type="button"
-            className={styles.exportNoShowBtn}
-            disabled={isExporting}
-            onClick={onExportNoShow}
-          >
-            {isExporting ? 'Exporting...' : 'Export No-Show Teams'}
-          </button>
-        )}
-        <button type="button" className={styles.enterBtn} onClick={handleEnterClick}>
-          Enter Scores
-        </button>
-      </div>
+      {(hasAnyTeamSelected || showNoShowExport) && (
+        <div className={shared.footerActions}>
+          <div className={shared.footerLeft}>
+            {areTeamsSelected && (
+              <button
+                type="button"
+                className={`${shared.primaryBtn} ${styles.enterBtn}`}
+                onClick={handleEnterClick}
+              >
+                Enter Scores
+              </button>
+            )}
+            {hasAnyTeamSelected && (
+              <button type="button" className={shared.secondaryBtn} onClick={onClearRequest}>
+                Clear
+              </button>
+            )}
+          </div>
+
+          {showNoShowExport && (
+            <div className={shared.footerRight}>
+              <button
+                id="setup-export-noshow-btn"
+                type="button"
+                className={shared.exportBtn}
+                disabled={isExporting}
+                onClick={onExportNoShow}
+              >
+                {isExporting ? 'Exporting...' : 'Export No-Show Teams'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

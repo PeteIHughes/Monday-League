@@ -4,6 +4,7 @@ import type {
   AdminGetWeekDataPayload,
   AdminPlayerScoreEntry,
   AdminRemoveSubPayload,
+  AdminSendWeeklyEmailPayload,
   AdminTeamPointsEntry,
   AdminUpdateSchedulePayload,
   AdminUpdateTeamPointsPayload,
@@ -22,27 +23,15 @@ import type {
   TeamStanding,
   WeekSchedule,
 } from '../types/league';
-
-/**
- * Toggle live Google Sheets CSV fetching vs empty state when offline/disabled.
- * Set to false for purely offline/local testing.
- */
-export const USE_LIVE_SHEETS = true;
-
-const env =
-  typeof import.meta !== 'undefined' &&
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ? (import.meta as unknown as { env: Record<string, string | undefined> }).env
-    : {};
+import { formatTeamLabel } from '../utils/uiHelpers';
 
 export const CONFIG_CSV_URL =
-  env.VITE_CONFIG_CSV_URL ||
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub?gid=444273766&single=true&output=csv';
 
 export interface SheetEndpoints {
   rosterUrl: string;
   subsUrl: string;
-  statusUrl: string;
+  absencesUrl: string;
   scheduleUrl: string;
   pointsUrl: string;
   handicapsUrl: string;
@@ -54,7 +43,7 @@ function createEmptyEndpoints(): SheetEndpoints {
   return {
     rosterUrl: '',
     subsUrl: '',
-    statusUrl: '',
+    absencesUrl: '',
     scheduleUrl: '',
     pointsUrl: '',
     handicapsUrl: '',
@@ -130,7 +119,7 @@ function splitCsvLine(line: string): string[] {
 }
 
 /**
- * Parses Roster CSV rows with columns: TeamId, Team Name, Player Name, Handicap
+ * Parses Roster CSV rows with columns: Team, Name, Handicap
  */
 export function parseRosterCsv(csvText: string): Team[] {
   const lines = csvText
@@ -145,79 +134,66 @@ export function parseRosterCsv(csvText: string): Team[] {
   );
   const hasHeader = firstCols.some(
     (c) =>
-      c === 'teamid' ||
-      c === 'team id' ||
+      c === 'team' ||
       c === 'team name' ||
-      c === 'teamname' ||
+      c === 'name' ||
       c === 'player name' ||
-      c === 'playername' ||
-      c === 'handicap' ||
-      c === 'hcp'
+      c === 'handicap'
   );
 
-  let teamIdCol = 0;
-  let teamNameCol = 1;
-  let playerNameCol = 2;
-  let hcpCol = 3;
+  let teamNameCol = 0;
+  let playerNameCol = 1;
+  let hcpCol = 2;
 
   if (hasHeader) {
-    const foundId = firstCols.findIndex((c) => c === 'teamid' || c === 'team id');
-    if (foundId !== -1) teamIdCol = foundId;
-
     const foundTeamName = firstCols.findIndex(
-      (c) => c === 'team name' || c === 'teamname'
+      (c) => c === 'team' || c === 'team name'
     );
     if (foundTeamName !== -1) teamNameCol = foundTeamName;
 
     const foundPlayerName = firstCols.findIndex(
-      (c) => c === 'player name' || c === 'playername' || c === 'player'
+      (c) => c === 'name' || c === 'player name'
     );
     if (foundPlayerName !== -1) playerNameCol = foundPlayerName;
 
-    const foundHcp = firstCols.findIndex(
-      (c) => c === 'handicap' || c === 'hcp' || c === 'hdcp'
-    );
+    const foundHcp = firstCols.findIndex((c) => c === 'handicap');
     if (foundHcp !== -1) hcpCol = foundHcp;
   }
 
+  const requiredCols = Math.max(teamNameCol, playerNameCol, hcpCol) + 1;
   const startIndex = hasHeader ? 1 : 0;
-  const grouped = new Map<string, { id: string; name: string; players: Player[] }>();
+  const grouped = new Map<string, Team>();
 
   for (let i = startIndex; i < lines.length; i++) {
     const cols = splitCsvLine(lines[i]);
-    if (cols.length < 4) continue;
-    const teamId = (cols[teamIdCol] ?? '').trim();
+    if (cols.length < requiredCols) continue;
     const teamName = (cols[teamNameCol] ?? '').trim();
     const playerName = (cols[playerNameCol] ?? '').trim();
     const hcpRaw = (cols[hcpCol] ?? '').trim();
 
     const handicap = Number.parseInt(hcpRaw, 10);
-    if (!teamId || !playerName || Number.isNaN(handicap)) continue;
+    if (!teamName || !playerName || Number.isNaN(handicap)) continue;
 
-    const existing = grouped.get(teamId) ?? {
-      id: teamId,
-      name: teamName || teamId,
+    const teamKey = teamName.toLowerCase();
+    const existing = grouped.get(teamKey) ?? {
+      name: teamName,
       players: [],
     };
     existing.players.push({ name: playerName, handicap });
-    grouped.set(teamId, existing);
+    grouped.set(teamKey, existing);
   }
 
   const teams: Team[] = [];
   for (const entry of grouped.values()) {
     if (entry.players.length >= 1) {
-      teams.push({
-        id: entry.id,
-        name: entry.name,
-        players: entry.players,
-      });
+      teams.push(entry);
     }
   }
   return teams;
 }
 
 /**
- * Parses Substitutes CSV rows with columns: Player Name, Handicap
+ * Parses Substitutes CSV rows with columns: Name, Handicap
  */
 export function parseSubsCsv(csvText: string): Player[] {
   const lines = csvText
@@ -231,12 +207,7 @@ export function parseSubsCsv(csvText: string): Player[] {
     c.trim().toLowerCase().replace(/\s+/g, ' ')
   );
   const hasHeader = firstCols.some(
-    (c) =>
-      c === 'player name' ||
-      c === 'playername' ||
-      c === 'player' ||
-      c === 'handicap' ||
-      c === 'hcp'
+    (c) => c === 'name' || c === 'player name' || c === 'handicap'
   );
 
   let playerNameCol = 0;
@@ -244,13 +215,11 @@ export function parseSubsCsv(csvText: string): Player[] {
 
   if (hasHeader) {
     const foundPlayer = firstCols.findIndex(
-      (c) => c === 'player name' || c === 'playername' || c === 'player'
+      (c) => c === 'name' || c === 'player name'
     );
     if (foundPlayer !== -1) playerNameCol = foundPlayer;
 
-    const foundHcp = firstCols.findIndex(
-      (c) => c === 'handicap' || c === 'hcp' || c === 'hdcp'
-    );
+    const foundHcp = firstCols.findIndex((c) => c === 'handicap');
     if (foundHcp !== -1) hcpCol = foundHcp;
   }
 
@@ -309,12 +278,7 @@ function normalizeAttendanceStatus(
 }
 
 /**
- * Parses Player Status CSV rows in any of these formats:
- *   - Multi-week matrix: Player, Week 5, Week 6, ... (blank cell counts as 'present')
- *   - 2-column sheet:    Player, Status (blank status counts as 'present')
- *   - Row log format:    Week, PlayerName, Role, TeamName, Status[, UpdatedAt]
- *                        or 3-column Week, PlayerName, Status
- * Later entries for the same (week, playerName) override earlier entries.
+ * parse Absences CSV rows: Name, Status (blank counts as 'present').
  */
 export function parsePlayerStatusCsv(
   csvText: string,
@@ -328,7 +292,6 @@ export function parsePlayerStatusCsv(
   if (lines.length === 0) return [];
 
   const latestByKey = new Map<string, PlayerStatusRecord>();
-  let matrixCols: Array<{ colIndex: number; week: number | null }> | null = null;
 
   lines.forEach((line, index) => {
     const cols = splitCsvLine(line);
@@ -336,116 +299,28 @@ export function parsePlayerStatusCsv(
 
     const firstLower = cols[0].toLowerCase();
     const secondLower = cols[1].toLowerCase();
-
-    if (index === 0) {
-      const isPlayerFirstHeader =
-        firstLower === 'player' || firstLower.includes('player') || firstLower === 'name';
-      if (isPlayerFirstHeader) {
-        const parsedCols: Array<{ colIndex: number; week: number | null }> = [];
-        for (let c = 1; c < cols.length; c++) {
-          const headerVal = cols[c].trim();
-          const wkMatch = headerVal.match(/(\d+)/);
-          if (wkMatch) {
-            const wk = Number.parseInt(wkMatch[1], 10);
-            if (Number.isInteger(wk) && wk > 0) {
-              parsedCols.push({ colIndex: c, week: wk });
-              continue;
-            }
-          }
-          if (headerVal.toLowerCase().includes('status')) {
-            parsedCols.push({ colIndex: c, week: defaultWeek });
-          }
-        }
-        if (parsedCols.length > 0) {
-          matrixCols = parsedCols;
-          return;
-        }
-      }
-
-      if (
-        cols.length >= 3 &&
-        (firstLower.includes('week') ||
-          secondLower.includes('player') ||
-          secondLower.includes('name'))
-      ) {
-        return;
-      }
-    }
-
-    if (matrixCols !== null) {
-      const playerName = cols[0].trim();
-      if (!playerName) return;
-
-      for (const colMeta of matrixCols) {
-        const status = normalizeAttendanceStatus(cols[colMeta.colIndex] ?? '', true);
-        if (!status) continue;
-        const weekKey = colMeta.week !== null ? String(colMeta.week) : 'current';
-        const key = `${weekKey}::${playerName.toLowerCase()}`;
-        latestByKey.set(key, {
-          week: colMeta.week,
-          playerName,
-          role: 'player',
-          teamName: '',
-          status,
-        });
-      }
+    if (
+      index === 0 &&
+      (firstLower === 'name' || firstLower.includes('player')) &&
+      (secondLower.includes('status') || /^week\b|^wk\b/.test(secondLower))
+    ) {
       return;
     }
 
-    if (cols.length === 2) {
-      const playerName = cols[0].trim();
-      if (!playerName) return;
-
-      const status = normalizeAttendanceStatus(cols[1] ?? '', true);
-      if (!status) return;
-
-      const weekKey = defaultWeek !== null ? String(defaultWeek) : 'current';
-      const key = `${weekKey}::${playerName.toLowerCase()}`;
-      latestByKey.set(key, {
-        week: defaultWeek,
-        playerName,
-        role: 'player',
-        teamName: '',
-        status,
-      });
-      return;
-    }
-
-    const weekMatch = cols[0].match(/(\d+)/);
-    const week = weekMatch ? Number.parseInt(weekMatch[1], 10) : Number.NaN;
-    if (!Number.isInteger(week) || week <= 0) return;
-
-    const playerName = cols[1].trim();
+    const playerName = cols[0].trim();
     if (!playerName) return;
 
-    let role: 'player' | 'sub' = 'player';
-    let teamName = '';
-    let statusRaw = '';
-    let updatedAt: string | undefined;
-
-    if (cols.length >= 5) {
-      role = cols[2].trim().toLowerCase() === 'sub' ? 'sub' : 'player';
-      teamName = cols[3].trim();
-      statusRaw = cols[4];
-      updatedAt = cols[5]?.trim() || undefined;
-    } else if (cols.length === 4) {
-      role = cols[2].trim().toLowerCase() === 'sub' ? 'sub' : 'player';
-      statusRaw = cols[3];
-    } else {
-      statusRaw = cols[2];
-    }
-
-    const status = normalizeAttendanceStatus(statusRaw);
+    const status = normalizeAttendanceStatus(cols[1] ?? '', true);
     if (!status) return;
 
-    const key = `${week}::${playerName.toLowerCase()}`;
+    const weekKey = defaultWeek !== null ? String(defaultWeek) : 'current';
+    const key = `${weekKey}::${playerName.toLowerCase()}`;
     latestByKey.set(key, {
-      week,
+      week: defaultWeek,
       playerName,
-      role,
-      teamName: teamName || (role === 'sub' ? 'Sub' : ''),
+      role: 'player',
+      teamName: '',
       status,
-      updatedAt,
     });
   });
 
@@ -471,10 +346,9 @@ function parseScheduleMatchCell(raw: string): ScheduleMatchup | null {
 }
 
 /**
- * Parses Schedule CSV rows in either:
- *   - Wide weekly format: Week, Date, Course, Match 1, Match 2, Match 3, Match 4
- *     (e.g. "Week 1, 27-Apr-2027, Lake Front, 1 vs 2, 3 vs 8, 4 vs 7, 5 vs 6")
- *   - Legacy 3-col format: Week, Team A, Team B
+ * Parses Schedule CSV rows in wide weekly format:
+ * Week, Date, Course, Match 1, Match 2, Match 3, Match 4
+ * (e.g. "1, 27-Apr-2027, Lake Front, 1 vs 2, 3 vs 8, 4 vs 7, 5 vs 6")
  */
 export function parseScheduleCsv(csvText: string): WeekSchedule[] {
   const lines = csvText
@@ -488,13 +362,9 @@ export function parseScheduleCsv(csvText: string): WeekSchedule[] {
   const hasMatchHeader = firstCols.some((c) => /^match\b|^game\b/.test(c));
   const hasDateOrCourseHeader =
     firstCols.includes('date') || firstCols.includes('course');
-  const hasTeamABHeader =
-    firstCols.some((c) => c.includes('team a')) ||
-    firstCols.some((c) => c.includes('team b'));
   const hasHeader =
     hasMatchHeader ||
     hasDateOrCourseHeader ||
-    hasTeamABHeader ||
     firstCols.some((c) => c === 'week');
 
   const startIndex = hasHeader ? 1 : 0;
@@ -503,49 +373,31 @@ export function parseScheduleCsv(csvText: string): WeekSchedule[] {
   let dateCol = -1;
   let courseCol = -1;
   let matchCols: number[] = [];
-  let isLegacyTeamAB = false;
-  let teamACol = 1;
-  let teamBCol = 2;
 
   if (hasHeader) {
     const foundWeek = firstCols.findIndex((c) => c.includes('week'));
     if (foundWeek !== -1) weekCol = foundWeek;
 
-    if (hasTeamABHeader && !hasMatchHeader) {
-      isLegacyTeamAB = true;
-      const foundA = firstCols.findIndex((c) => c.includes('team a'));
-      const foundB = firstCols.findIndex((c) => c.includes('team b'));
-      if (foundA !== -1) teamACol = foundA;
-      if (foundB !== -1) teamBCol = foundB;
-    } else {
-      dateCol = firstCols.findIndex((c) => c === 'date');
-      courseCol = firstCols.findIndex((c) => c === 'course');
-      matchCols = firstCols
-        .map((c, idx) => ({ c, idx }))
-        .filter(({ c }) => /^match\b|^game\b/.test(c))
-        .map(({ idx }) => idx);
+    dateCol = firstCols.findIndex((c) => c === 'date');
+    courseCol = firstCols.findIndex((c) => c === 'course');
+    matchCols = firstCols
+      .map((c, idx) => ({ c, idx }))
+      .filter(({ c }) => /^match\b|^game\b/.test(c))
+      .map(({ idx }) => idx);
 
-      if (matchCols.length === 0) {
-        const afterMeta = Math.max(weekCol, dateCol, courseCol) + 1;
-        for (let idx = afterMeta; idx < firstCols.length; idx++) {
-          matchCols.push(idx);
-        }
+    if (matchCols.length === 0) {
+      const afterMeta = Math.max(weekCol, dateCol, courseCol) + 1;
+      for (let idx = afterMeta; idx < firstCols.length; idx++) {
+        matchCols.push(idx);
       }
     }
   } else {
     const sample = splitCsvLine(lines[0]);
-    const looksWide =
-      sample.length >= 4 || sample.slice(1).some((cell) => /\bvs\.?\b/i.test(cell));
-    if (looksWide) {
-      weekCol = 0;
-      dateCol = sample.length >= 4 ? 1 : -1;
-      courseCol = sample.length >= 4 ? 2 : -1;
-      const firstMatchCol = sample.length >= 4 ? 3 : 1;
-      for (let idx = firstMatchCol; idx < sample.length; idx++) {
-        matchCols.push(idx);
-      }
-    } else {
-      isLegacyTeamAB = true;
+    dateCol = sample.length >= 4 ? 1 : -1;
+    courseCol = sample.length >= 4 ? 2 : -1;
+    const firstMatchCol = sample.length >= 4 ? 3 : 1;
+    for (let idx = firstMatchCol; idx < sample.length; idx++) {
+      matchCols.push(idx);
     }
   }
 
@@ -559,23 +411,6 @@ export function parseScheduleCsv(csvText: string): WeekSchedule[] {
     const weekMatch = weekRaw.match(/(\d+)/);
     const week = weekMatch ? Number.parseInt(weekMatch[1], 10) : Number.NaN;
     if (!Number.isInteger(week) || week <= 0) continue;
-
-    if (isLegacyTeamAB) {
-      const teamA = (cols[teamACol] ?? '').trim();
-      const teamB = (cols[teamBCol] ?? '').trim();
-      if (!teamA || !teamB || teamA.toLowerCase() === teamB.toLowerCase()) {
-        continue;
-      }
-      const existing = byWeek.get(week) ?? {
-        week,
-        date: '',
-        course: '',
-        matchups: [],
-      };
-      existing.matchups.push({ teamA, teamB });
-      byWeek.set(week, existing);
-      continue;
-    }
 
     const date = dateCol !== -1 ? (cols[dateCol] ?? '').trim() : '';
     const course = courseCol !== -1 ? (cols[courseCol] ?? '').trim() : '';
@@ -700,7 +535,7 @@ export function parsePointsCsv(csvText: string): TeamStanding[] {
 
 /**
  * Parses Handicaps CSV rows:
- *   Col 1 = Player, Col 2 = Handicap, Col 3+ = weekly scores (e.g. Week 1, Week 2, ...)
+ *   Col 1 = Name, Col 2 = Handicap, Col 3+ = weekly scores (e.g. Week 1, Week 2, ...)
  * Returns all players with their current handicap and last 3 recorded numeric scores.
  */
 export function parseHandicapsCsv(csvText: string): PlayerHandicapEntry[] {
@@ -715,8 +550,8 @@ export function parseHandicapsCsv(csvText: string): PlayerHandicapEntry[] {
   const firstColsLower = firstCols.map((c) => c.trim().toLowerCase().replace(/\s+/g, ' '));
   const hasHeader = firstColsLower.some(
     (c) =>
-      c.includes('player') ||
       c === 'name' ||
+      c.includes('player') ||
       c.includes('handicap') ||
       c === 'hcp' ||
       c === 'hdcp' ||
@@ -728,7 +563,7 @@ export function parseHandicapsCsv(csvText: string): PlayerHandicapEntry[] {
 
   if (hasHeader) {
     const foundPlayer = firstColsLower.findIndex(
-      (c) => c === 'player' || c.includes('player') || c === 'name'
+      (c) => c === 'name' || c === 'player' || c.includes('player')
     );
     if (foundPlayer !== -1) playerCol = foundPlayer;
 
@@ -821,7 +656,7 @@ export interface ParsedConfigEntries {
   admin?: ConfigSheetEntry;
   roster?: ConfigSheetEntry;
   subs?: ConfigSheetEntry;
-  status?: ConfigSheetEntry;
+  absences?: ConfigSheetEntry;
   schedule?: ConfigSheetEntry;
   points?: ConfigSheetEntry;
   handicaps?: ConfigSheetEntry;
@@ -858,10 +693,6 @@ function getDefaultConfigUrlTemplate(): { part1: string; part2: string } {
       part2: '',
     }
   );
-}
-
-function extractTemplateFromPubUrl(url: string): { part1: string; part2: string } {
-  return tryExtractTemplateFromPubUrl(url) ?? getDefaultConfigUrlTemplate();
 }
 
 export function buildSheetCsvUrlFromGid(
@@ -931,19 +762,14 @@ export function parseConfigCsvEntries(csvText: string): ParsedConfigEntries {
     if (entry.kind === 'url' && !entry.url) return;
 
     if (rawKey === 'roster') parsed.roster = entry;
-    else if (rawKey === 'subs' || rawKey === 'sub' || rawKey === 'substitutes') {
-      parsed.subs = entry;
-    } else if (rawKey === 'status' || rawKey === 'playerstatus') {
-      parsed.status = entry;
+    else if (rawKey === 'subs') parsed.subs = entry;
+    else if (rawKey === 'absences' || rawKey === 'absence' || rawKey === 'status') {
+      parsed.absences = entry;
     } else if (rawKey === 'schedule') parsed.schedule = entry;
-    else if (rawKey === 'points' || rawKey === 'standings' || rawKey === 'teampoints') {
-      parsed.points = entry;
-    } else if (rawKey === 'handicaps' || rawKey === 'handicap' || rawKey === 'hcp') {
-      parsed.handicaps = entry;
-    } else if (rawKey === 'admin') parsed.admin = entry;
-    else if (rawKey === 'update' || rawKey === 'script' || rawKey === 'export') {
-      parsed.update = entry;
-    }
+    else if (rawKey === 'points') parsed.points = entry;
+    else if (rawKey === 'handicaps') parsed.handicaps = entry;
+    else if (rawKey === 'admin') parsed.admin = entry;
+    else if (rawKey === 'update') parsed.update = entry;
   });
 
   return parsed;
@@ -977,7 +803,7 @@ export function parseConfigCsv(
   const adminUrl = resolveConfigEntryUrl(entries.admin, part1, part2);
   const rosterUrl = resolveConfigEntryUrl(entries.roster, part1, part2);
   const subsUrl = resolveConfigEntryUrl(entries.subs, part1, part2);
-  const statusUrl = resolveConfigEntryUrl(entries.status, part1, part2);
+  const absencesUrl = resolveConfigEntryUrl(entries.absences, part1, part2);
   const scheduleUrl = resolveConfigEntryUrl(entries.schedule, part1, part2);
   const pointsUrl = resolveConfigEntryUrl(entries.points, part1, part2);
   const handicapsUrl = resolveConfigEntryUrl(entries.handicaps, part1, part2);
@@ -986,7 +812,7 @@ export function parseConfigCsv(
   if (adminUrl) resolved.adminUrl = adminUrl;
   if (rosterUrl) resolved.rosterUrl = rosterUrl;
   if (subsUrl) resolved.subsUrl = subsUrl;
-  if (statusUrl) resolved.statusUrl = statusUrl;
+  if (absencesUrl) resolved.absencesUrl = absencesUrl;
   if (scheduleUrl) resolved.scheduleUrl = scheduleUrl;
   if (pointsUrl) resolved.pointsUrl = pointsUrl;
   if (handicapsUrl) resolved.handicapsUrl = handicapsUrl;
@@ -995,19 +821,12 @@ export function parseConfigCsv(
   return resolved;
 }
 
-async function loadSheetEndpointsAndAdminMeta(
+export async function loadSheetEndpoints(
   configCsvUrl: string = CONFIG_CSV_URL
-): Promise<{
-  endpoints: SheetEndpoints;
-  adminMeta: ParsedAdminCsv | null;
-  adminLive: boolean;
-}> {
-  if (!USE_LIVE_SHEETS || !configCsvUrl) {
-    return { endpoints: activeEndpoints, adminMeta: null, adminLive: false };
+): Promise<SheetEndpoints> {
+  if (!configCsvUrl) {
+    return activeEndpoints;
   }
-
-  let adminMeta: ParsedAdminCsv | null = null;
-  let adminLive = false;
 
   try {
     const res = await fetch(withCacheBust(configCsvUrl), { cache: 'no-store' });
@@ -1017,60 +836,25 @@ async function loadSheetEndpointsAndAdminMeta(
         entries.admin?.kind === 'url'
           ? tryExtractTemplateFromPubUrl(entries.admin.url)
           : null;
-      const bootstrapTemplate =
-        adminUrlTemplate ?? extractTemplateFromPubUrl(configCsvUrl);
-      const needsAdminSheetTemplate =
-        !adminUrlTemplate &&
-        Object.values(entries).some((entry) => entry?.kind === 'gid');
-
-      if (needsAdminSheetTemplate && entries.admin) {
-        const bootstrapAdminUrl = resolveConfigEntryUrl(
-          entries.admin,
-          bootstrapTemplate.part1,
-          bootstrapTemplate.part2
-        );
-        if (bootstrapAdminUrl) {
-          try {
-            const adminRes = await fetch(withCacheBust(bootstrapAdminUrl), {
-              cache: 'no-store',
-            });
-            if (adminRes.ok) {
-              adminMeta = parseAdminCsv(await adminRes.text());
-              adminLive = true;
-            }
-          } catch {
-            // keep fallback template
-          }
-        }
-      }
-
-      const part1 = adminUrlTemplate
-        ? adminUrlTemplate.part1
-        : adminMeta?.urlKeyPart1
-          ? normalizeSheetUrl(adminMeta.urlKeyPart1)
-          : bootstrapTemplate.part1;
-      const part2 = adminUrlTemplate
-        ? adminUrlTemplate.part2
-        : adminMeta?.urlKeyPart2 !== null && adminMeta?.urlKeyPart2 !== undefined
-          ? adminMeta.urlKeyPart2
-          : adminMeta?.urlKeyPart1
-            ? ''
-            : bootstrapTemplate.part2;
+      const template =
+        adminUrlTemplate ??
+        tryExtractTemplateFromPubUrl(configCsvUrl) ??
+        getDefaultConfigUrlTemplate();
 
       const overrides: Partial<SheetEndpoints> = {};
-      const adminUrl = resolveConfigEntryUrl(entries.admin, part1, part2);
-      const rosterUrl = resolveConfigEntryUrl(entries.roster, part1, part2);
-      const subsUrl = resolveConfigEntryUrl(entries.subs, part1, part2);
-      const statusUrl = resolveConfigEntryUrl(entries.status, part1, part2);
-      const scheduleUrl = resolveConfigEntryUrl(entries.schedule, part1, part2);
-      const pointsUrl = resolveConfigEntryUrl(entries.points, part1, part2);
-      const handicapsUrl = resolveConfigEntryUrl(entries.handicaps, part1, part2);
-      const updateUrl = resolveConfigEntryUrl(entries.update, part1, part2);
+      const adminUrl = resolveConfigEntryUrl(entries.admin, template.part1, template.part2);
+      const rosterUrl = resolveConfigEntryUrl(entries.roster, template.part1, template.part2);
+      const subsUrl = resolveConfigEntryUrl(entries.subs, template.part1, template.part2);
+      const absencesUrl = resolveConfigEntryUrl(entries.absences, template.part1, template.part2);
+      const scheduleUrl = resolveConfigEntryUrl(entries.schedule, template.part1, template.part2);
+      const pointsUrl = resolveConfigEntryUrl(entries.points, template.part1, template.part2);
+      const handicapsUrl = resolveConfigEntryUrl(entries.handicaps, template.part1, template.part2);
+      const updateUrl = resolveConfigEntryUrl(entries.update, template.part1, template.part2);
 
       if (adminUrl) overrides.adminUrl = adminUrl;
       if (rosterUrl) overrides.rosterUrl = rosterUrl;
       if (subsUrl) overrides.subsUrl = subsUrl;
-      if (statusUrl) overrides.statusUrl = statusUrl;
+      if (absencesUrl) overrides.absencesUrl = absencesUrl;
       if (scheduleUrl) overrides.scheduleUrl = scheduleUrl;
       if (pointsUrl) overrides.pointsUrl = pointsUrl;
       if (handicapsUrl) overrides.handicapsUrl = handicapsUrl;
@@ -1087,38 +871,11 @@ async function loadSheetEndpointsAndAdminMeta(
     // keep current activeEndpoints
   }
 
-  return { endpoints: activeEndpoints, adminMeta, adminLive };
-}
-
-export async function loadSheetEndpoints(
-  configCsvUrl: string = CONFIG_CSV_URL
-): Promise<SheetEndpoints> {
-  const { endpoints } = await loadSheetEndpointsAndAdminMeta(configCsvUrl);
-  return endpoints;
+  return activeEndpoints;
 }
 
 export async function loadLeagueData(): Promise<LoadedLeagueData> {
-  if (!USE_LIVE_SHEETS || !CONFIG_CSV_URL) {
-    return {
-      teams: [],
-      subs: [],
-      week: null,
-      playerStatuses: [],
-      schedule: [],
-      standings: [],
-      handicaps: [],
-      pointsSource: 'unavailable',
-      handicapsSource: 'unavailable',
-      statusSource: 'local',
-      source: 'fallback',
-    };
-  }
-
-  const {
-    endpoints,
-    adminMeta: preloadedAdminMeta,
-    adminLive: preloadedAdminLive,
-  } = await loadSheetEndpointsAndAdminMeta(CONFIG_CSV_URL);
+  const endpoints = await loadSheetEndpoints(CONFIG_CSV_URL);
 
   const fetchRoster = async (): Promise<{ teams: Team[]; live: boolean }> => {
     try {
@@ -1159,8 +916,8 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     live: boolean;
   }> => {
     try {
-      if (endpoints.statusUrl) {
-        const res = await fetch(withCacheBust(endpoints.statusUrl), { cache: 'no-store' });
+      if (endpoints.absencesUrl) {
+        const res = await fetch(withCacheBust(endpoints.absencesUrl), { cache: 'no-store' });
         if (res.ok) {
           return { csvText: await res.text(), live: true };
         }
@@ -1194,9 +951,6 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     meta: ParsedAdminCsv | null;
     live: boolean;
   }> => {
-    if (preloadedAdminLive) {
-      return { meta: preloadedAdminMeta, live: true };
-    }
     try {
       if (endpoints.adminUrl) {
         const res = await fetch(withCacheBust(endpoints.adminUrl), { cache: 'no-store' });
@@ -1313,31 +1067,9 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
   };
 }
 
-export function buildExportCsv(payload: ExportPayload): string {
-  const header =
-    'Week,Course,SubmittedBy,TeamName,Team,Player,IsSub,Handicap,H1,H2,H3,H4,H5,H6,H7,H8,H9,AdjGrossTotal,MatchPoints';
-  const esc = (val: string) => `"${val.replace(/"/g, '""')}"`;
-  const body = payload.rows.map((row) =>
-    [
-      payload.week ?? '',
-      esc(payload.course),
-      esc(payload.submittedBy),
-      esc(row.teamName),
-      row.team,
-      esc(row.playerName),
-      row.isSub ? 'true' : 'false',
-      row.handicap,
-      ...row.scores,
-      row.adjGrossTotal,
-      row.matchPoints,
-    ].join(',')
-  );
-  return [header, ...body].join('\n');
-}
-
 export interface ExportResult {
   ok: boolean;
-  mode: 'remote' | 'csv';
+  mode: 'remote';
   message: string;
 }
 
@@ -1346,61 +1078,47 @@ export async function exportCompletedRounds(payload: ExportPayload): Promise<Exp
   if (rows.length === 0) {
     return {
       ok: false,
-      mode: 'csv',
+      mode: 'remote',
       message: 'No completed player rounds to export.',
     };
   }
 
   let updateUrl = activeEndpoints.updateUrl;
-  if (USE_LIVE_SHEETS && !updateUrl && CONFIG_CSV_URL) {
+  if (!updateUrl && CONFIG_CSV_URL) {
     await loadSheetEndpoints();
     updateUrl = activeEndpoints.updateUrl;
   }
 
-  if (USE_LIVE_SHEETS && updateUrl) {
-    try {
-      await postAppsScriptJson(updateUrl, payload, 'Export service');
-      return {
-        ok: true,
-        mode: 'remote',
-        message: `Exported ${rows.length} player round${rows.length === 1 ? '' : 's'}.`,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        mode: 'remote',
-        message:
-          error instanceof Error
-            ? `Live export failed: ${error.message}`
-            : 'Live export failed.',
-      };
-    }
+  if (!updateUrl) {
+    return {
+      ok: false,
+      mode: 'remote',
+      message: 'Live export failed: Update URL is not configured in the Config sheet.',
+    };
   }
 
-  // Fallback CSV export download when updateUrl is unset or USE_LIVE_SHEETS is false
-  const csv = buildExportCsv(payload);
-  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `monday-league-week-${payload.week ?? 'round'}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  try {
+    await postAppsScriptJson(updateUrl, payload, 'Export service');
+    return {
+      ok: true,
+      mode: 'remote',
+      message: `Exported ${rows.length} player round${rows.length === 1 ? '' : 's'}.`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      mode: 'remote',
+      message:
+        error instanceof Error
+          ? `Live export failed: ${error.message}`
+          : 'Live export failed.',
+    };
   }
-
-  return {
-    ok: true,
-    mode: 'csv',
-    message: `Downloaded CSV export for ${rows.length} player round${rows.length === 1 ? '' : 's'}.`,
-  };
 }
 
 export interface SheetUpdateResult {
   ok: boolean;
-  mode: 'remote' | 'local';
+  mode: 'remote';
   message: string;
 }
 
@@ -1411,42 +1129,34 @@ async function postSheetUpdateAction(
   serviceLabel: string
 ): Promise<SheetUpdateResult> {
   let updateUrl = activeEndpoints.updateUrl;
-  if (USE_LIVE_SHEETS && !updateUrl && CONFIG_CSV_URL) {
+  if (!updateUrl && CONFIG_CSV_URL) {
     await loadSheetEndpoints();
     updateUrl = activeEndpoints.updateUrl;
   }
 
-  if (USE_LIVE_SHEETS) {
-    if (!updateUrl) {
-      return {
-        ok: false,
-        mode: 'remote',
-        message: `${errorPrefix}: Update URL is not configured in the Config sheet.`,
-      };
-    }
-
-    try {
-      await postAppsScriptJson(updateUrl, payload, serviceLabel);
-      return {
-        ok: true,
-        mode: 'remote',
-        message: successMessage,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        mode: 'remote',
-        message:
-          error instanceof Error ? `${errorPrefix}: ${error.message}` : `${errorPrefix}.`,
-      };
-    }
+  if (!updateUrl) {
+    return {
+      ok: false,
+      mode: 'remote',
+      message: `${errorPrefix}: Update URL is not configured in the Config sheet.`,
+    };
   }
 
-  return {
-    ok: true,
-    mode: 'local',
-    message: successMessage,
-  };
+  try {
+    await postAppsScriptJson(updateUrl, payload, serviceLabel);
+    return {
+      ok: true,
+      mode: 'remote',
+      message: successMessage,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      mode: 'remote',
+      message:
+        error instanceof Error ? `${errorPrefix}: ${error.message}` : `${errorPrefix}.`,
+    };
+  }
 }
 
 export async function savePlayerStatusToSheet(
@@ -1458,19 +1168,17 @@ export async function savePlayerStatusToSheet(
     payload,
     `Saved ${payload.playerName} as ${statusWord} for ${weekText} to Google Sheets.`,
     'Failed to update Google Sheets status',
-    'Status service'
+    'Absences service'
   );
 }
 
 export interface ParsedAdminCsv {
   password: string | null;
   week: number | null;
-  urlKeyPart1: string | null;
-  urlKeyPart2: string | null;
 }
 
 /**
- * Parses Admin CSV rows containing columns such as "Password", "Week", "URL Key Part 1", and "URL Key Part 2".
+ * Parses Admin CSV rows containing columns "Password" and "Week".
  */
 export function parseAdminCsv(csvText: string): ParsedAdminCsv {
   const lines = csvText
@@ -1479,7 +1187,7 @@ export function parseAdminCsv(csvText: string): ParsedAdminCsv {
     .map((l) => l.trim())
     .filter(Boolean);
   if (lines.length === 0) {
-    return { password: null, week: null, urlKeyPart1: null, urlKeyPart2: null };
+    return { password: null, week: null };
   }
 
   const firstCols = splitCsvLine(lines[0]).map((col) =>
@@ -1492,37 +1200,13 @@ export function parseAdminCsv(csvText: string): ParsedAdminCsv {
       (col) => col === 'current week' || /\bweek\b/.test(col)
     );
   }
-  let matchedPart1Col = firstCols.findIndex((col) => col === 'url key part 1');
-  if (matchedPart1Col === -1) {
-    matchedPart1Col = firstCols.findIndex(
-      (col) =>
-        col === 'url part 1' ||
-        col === 'key part 1' ||
-        (col.includes('part 1') && (col.includes('url') || col.includes('key')))
-    );
-  }
-  let matchedPart2Col = firstCols.findIndex((col) => col === 'url key part 2');
-  if (matchedPart2Col === -1) {
-    matchedPart2Col = firstCols.findIndex(
-      (col) =>
-        col === 'url part 2' ||
-        col === 'key part 2' ||
-        (col.includes('part 2') && (col.includes('url') || col.includes('key')))
-    );
-  }
 
-  const hasHeader =
-    matchedPasswordCol !== -1 ||
-    matchedWeekCol !== -1 ||
-    matchedPart1Col !== -1 ||
-    matchedPart2Col !== -1;
+  const hasHeader = matchedPasswordCol !== -1 || matchedWeekCol !== -1;
   const passwordColIdx = matchedPasswordCol !== -1 ? matchedPasswordCol : hasHeader ? -1 : 0;
   const startRow = hasHeader ? 1 : 0;
 
   let password: string | null = null;
   let week: number | null = null;
-  let urlKeyPart1: string | null = null;
-  let urlKeyPart2: string | null = null;
 
   for (let i = startRow; i < lines.length; i++) {
     const cols = splitCsvLine(lines[i]);
@@ -1547,31 +1231,15 @@ export function parseAdminCsv(csvText: string): ParsedAdminCsv {
       }
     }
 
-    if (urlKeyPart1 === null && matchedPart1Col !== -1) {
-      const val = (cols[matchedPart1Col] ?? '').trim();
-      if (val) {
-        urlKeyPart1 = val;
-      }
-    }
-
-    if (urlKeyPart2 === null && matchedPart2Col !== -1) {
-      const val = (cols[matchedPart2Col] ?? '').trim();
-      if (val) {
-        urlKeyPart2 = val;
-      }
-    }
-
     if (
       (passwordColIdx === -1 || password !== null) &&
-      (matchedWeekCol === -1 || week !== null) &&
-      (matchedPart1Col === -1 || urlKeyPart1 !== null) &&
-      (matchedPart2Col === -1 || urlKeyPart2 !== null)
+      (matchedWeekCol === -1 || week !== null)
     ) {
       break;
     }
   }
 
-  return { password, week, urlKeyPart1, urlKeyPart2 };
+  return { password, week };
 }
 
 /**
@@ -1603,12 +1271,12 @@ export async function verifyAdminPassword(
   }
 
   let resolvedUrl = adminCsvUrl ?? activeEndpoints.adminUrl;
-  if (!resolvedUrl && USE_LIVE_SHEETS && CONFIG_CSV_URL) {
+  if (!resolvedUrl && CONFIG_CSV_URL) {
     await loadSheetEndpoints();
     resolvedUrl = activeEndpoints.adminUrl;
   }
 
-  if (!USE_LIVE_SHEETS || !resolvedUrl) {
+  if (!resolvedUrl) {
     return { ok: false, message: 'Admin sheet URL is not configured in the Config sheet.' };
   }
 
@@ -1680,21 +1348,6 @@ async function postAppsScriptJson<T = Record<string, unknown>>(
           parsed.error || parsed.message || `${serviceLabel} returned an error.`
         );
       }
-      const sentAction =
-        payload && typeof payload === 'object' && 'action' in payload
-          ? String((payload as { action?: unknown }).action || '')
-          : '';
-      if (
-        sentAction &&
-        parsed &&
-        typeof parsed.rowsAdded === 'number' &&
-        parsed.rowsAdded === 0 &&
-        parsed.action !== sentAction
-      ) {
-        throw new Error(
-          `Your Google Apps Script (Code.gs) does not support "${sentAction}" yet.`
-        );
-      }
       return parsed;
     } catch (parseErr) {
       if (!(parseErr instanceof SyntaxError)) {
@@ -1729,11 +1382,12 @@ export async function addRosterPlayerToSheet(
     ...input,
     updatedAt: new Date().toISOString(),
   };
+  const teamLabel = formatTeamLabel(payload.teamName);
   const removedList = input.removePlayerNames?.filter(Boolean) ?? [];
   const successMessage =
     removedList.length > 0
-      ? `Added ${payload.playerName} (Hcp ${payload.handicap}) to ${payload.teamName} and removed ${removedList.join(', ')}.`
-      : `Added ${payload.playerName} (Hcp ${payload.handicap}) to ${payload.teamName}.`;
+      ? `Added ${payload.playerName} (Hcp ${payload.handicap}) to ${teamLabel} and removed ${removedList.join(', ')}.`
+      : `Added ${payload.playerName} (Hcp ${payload.handicap}) to ${teamLabel}.`;
   return postSheetUpdateAction(
     payload,
     successMessage,
@@ -1777,7 +1431,7 @@ export async function removeSubPlayerFromSheet(
 
 export interface AdminWeekDataResult {
   ok: boolean;
-  mode: 'remote' | 'local';
+  mode: 'remote';
   week: number;
   playerScores: AdminPlayerScoreEntry[];
   teamPoints: AdminTeamPointsEntry[];
@@ -1785,9 +1439,6 @@ export interface AdminWeekDataResult {
 }
 
 export async function loadAdminWeekData(week: number): Promise<AdminWeekDataResult> {
-  if (!USE_LIVE_SHEETS) {
-    return { ok: true, mode: 'local', week, playerScores: [], teamPoints: [] };
-  }
 
   let updateUrl = activeEndpoints.updateUrl;
   if (!updateUrl && CONFIG_CSV_URL) {
@@ -1904,7 +1555,7 @@ export async function saveAdminPlayerScoreToSheet(
   };
   return postSheetUpdateAction(
     payload,
-    `Saved score ${payload.adjGrossTotal} for ${payload.playerName} (${payload.teamName}) in Week ${payload.week}.`,
+    `Saved score ${payload.adjGrossTotal} for ${payload.playerName} (${formatTeamLabel(payload.teamName)}) in Week ${payload.week}.`,
     'Failed to save player score',
     'Admin service'
   );
@@ -1920,7 +1571,7 @@ export async function saveAdminTeamPointsToSheet(
   };
   return postSheetUpdateAction(
     payload,
-    `Updated ${payload.teamName} for Week ${payload.week} (Team Points: ${payload.teamPoints}, Total Points: ${payload.totalPoints}).`,
+    `Updated ${formatTeamLabel(payload.teamName)} for Week ${payload.week} (Team Points: ${payload.teamPoints}, Total Points: ${payload.totalPoints}).`,
     'Failed to update team points',
     'Admin service'
   );
@@ -1948,4 +1599,62 @@ export async function saveWeekScheduleToSheet(
     'Admin service'
   );
 }
+
+export async function sendWeeklyEmailToSheet(
+  week: number | null
+): Promise<SheetUpdateResult> {
+  let updateUrl = activeEndpoints.updateUrl;
+  if (!updateUrl && CONFIG_CSV_URL) {
+    await loadSheetEndpoints();
+    updateUrl = activeEndpoints.updateUrl;
+  }
+
+  if (!updateUrl) {
+    return {
+      ok: false,
+      mode: 'remote',
+      message: 'Failed to send weekly email: Update URL is not configured in the Config sheet.',
+    };
+  }
+
+  const payload: AdminSendWeeklyEmailPayload = {
+    action: 'sendWeeklyEmail',
+    week,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    const parsed = await postAppsScriptJson<{
+      week?: number;
+      recipientCount?: number;
+    }>(updateUrl, payload, 'Email service');
+
+    const sentWeek = typeof parsed?.week === 'number' && parsed.week > 0 ? parsed.week : week;
+    const recipientCount =
+      typeof parsed?.recipientCount === 'number' && parsed.recipientCount > 0
+        ? parsed.recipientCount
+        : null;
+    const weekLabel = sentWeek !== null ? `Week ${sentWeek} ` : '';
+    const recipientLabel =
+      recipientCount !== null
+        ? ` to ${recipientCount} recipient${recipientCount === 1 ? '' : 's'}`
+        : '';
+
+    return {
+      ok: true,
+      mode: 'remote',
+      message: `Sent ${weekLabel}weekly email${recipientLabel}.`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      mode: 'remote',
+      message:
+        error instanceof Error
+          ? `Failed to send weekly email: ${error.message}`
+          : 'Failed to send weekly email.',
+    };
+  }
+}
+
 
