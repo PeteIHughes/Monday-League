@@ -1,6 +1,6 @@
 .tableOuter {
   background-color: var(--bg-surface);
-  border: 1.5px solid #8da7d2;
+  border: 1.5px solid var(--sc-outer-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   overflow: hidden;
@@ -30,10 +30,10 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background-color: #dce6f7;
-  color: #162c4e;
-  border-bottom: 1.5px solid #9bb2d8;
-  border-right: 1px solid #b8c9e4;
+  background-color: var(--sc-head-bg);
+  color: var(--sc-head-text);
+  border-bottom: 1.5px solid var(--sc-head-border);
+  border-right: 1px solid var(--sc-head-divider);
   padding: 6px 4px;
   text-align: center;
   vertical-align: middle;
@@ -52,8 +52,8 @@
   width: 116px;
   min-width: 112px;
   max-width: 124px;
-  background-color: #cddbf2 !important;
-  border-right: 1.5px solid #9bb2d8 !important;
+  background-color: var(--sc-head-strong-bg) !important;
+  border-right: 1.5px solid var(--sc-head-border) !important;
 }
 
 .cornerHeader {
@@ -79,7 +79,7 @@
 .cornerLabel {
   font-size: 0.76rem;
   font-weight: 800;
-  color: #162c4e;
+  color: var(--sc-head-text);
   line-height: 1.2;
 }
 
@@ -87,40 +87,40 @@
   width: 11px;
   height: 11px;
   flex-shrink: 0;
-  color: #254574;
+  color: var(--sc-arrow);
 }
 
 .holeHeaderNum {
   display: block;
   font-size: 0.88rem;
   font-weight: 800;
-  color: #162c4e;
+  color: var(--sc-head-text);
 }
 
 .holeHeaderMeta {
   display: block;
   font-size: 0.68rem;
   font-weight: 600;
-  color: #3b5276;
+  color: var(--sc-head-meta);
   line-height: 1.2;
 }
 
 .totalsHeader {
   min-width: 112px;
-  background-color: #cddbf2 !important;
-  border-left: 1.5px solid #9bb2d8;
+  background-color: var(--sc-head-strong-bg) !important;
+  border-left: 1.5px solid var(--sc-head-border);
 }
 
 .row td {
-  border-bottom: 1px solid #cbd7ea;
-  border-right: 1px solid #cbd7ea;
+  border-bottom: 1px solid var(--sc-cell-border);
+  border-right: 1px solid var(--sc-cell-border);
   padding: 5px 4px;
   vertical-align: top;
-  background-color: #ffffff;
+  background-color: var(--sc-row-bg);
 }
 
 .row:nth-child(even) td {
-  background-color: #fafcff;
+  background-color: var(--sc-row-alt);
 }
 
 .row td:last-child {
@@ -137,18 +137,18 @@
   min-width: 112px;
   max-width: 124px;
   padding: 6px 6px 6px 8px !important;
-  border-right: 1.5px solid #9bb2d8 !important;
+  border-right: 1.5px solid var(--sc-head-border) !important;
   vertical-align: middle !important;
 }
 
 .stickyPlayerCellA {
-  background-color: #f4f8fd !important;
-  border-left: 3px solid #6b8ec2;
+  background-color: var(--sc-sticky-a) !important;
+  border-left: 3px solid var(--sc-sticky-a-border);
 }
 
 .stickyPlayerCellB {
-  background-color: #fdf6f6 !important;
-  border-left: 3px solid #c47e85;
+  background-color: var(--sc-sticky-b) !important;
+  border-left: 3px solid var(--sc-sticky-b-border);
 }
 
 .playerName {
@@ -203,12 +203,12 @@
 }
 
 .subBadgeA {
-  background-color: var(--team-a-text);
+  background-color: var(--team-a-badge-bg);
   color: #ffffff;
 }
 
 .subBadgeB {
-  background-color: var(--team-b-text);
+  background-color: var(--team-b-badge-bg);
   color: #ffffff;
 }
 
@@ -244,8 +244,8 @@
   width: 46px;
   min-height: 34px;
   border-radius: 8px;
-  border: 1.5px solid #8fa8d1;
-  background-color: #ffffff;
+  border: 1.5px solid var(--sc-input-border);
+  background-color: var(--sc-input-bg);
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 0.92rem;
@@ -256,8 +256,8 @@
 }
 
 .cellSelectFilled {
-  border-color: #6d8ec4;
-  background-color: #ffffff;
+  border-color: var(--sc-input-filled-border);
+  background-color: var(--sc-input-bg);
 }
 
 .metricsStack {
@@ -283,8 +283,8 @@
   text-align: left;
   padding: 7px 8px !important;
   vertical-align: middle !important;
-  background-color: #f6f9fe !important;
-  border-left: 1.5px solid #9bb2d8;
+  background-color: var(--sc-totals-bg) !important;
+  border-left: 1.5px solid var(--sc-head-border);
 }
 
 .totalsStack {
@@ -310,9 +310,9 @@
 }
 
 .matchPointsRow td {
-  background-color: #eef4fc;
-  border-top: 1.5px solid #9bb2d8;
-  border-right: 1px solid #cbd7ea;
+  background-color: var(--sc-points-bg);
+  border-top: 1.5px solid var(--sc-head-border);
+  border-right: 1px solid var(--sc-cell-border);
   padding: 7px 4px;
   text-align: center;
   vertical-align: middle;
@@ -331,8 +331,8 @@
   min-width: 112px;
   max-width: 124px;
   padding: 6px 6px 6px 8px !important;
-  border-right: 1.5px solid #9bb2d8 !important;
-  background-color: #dce6f7 !important;
+  border-right: 1.5px solid var(--sc-head-border) !important;
+  background-color: var(--sc-head-bg) !important;
 }
 
 .pointsRowTitle {
@@ -340,7 +340,7 @@
   font-size: 0.76rem;
   font-weight: 800;
   line-height: 1.15;
-  color: #162c4e;
+  color: var(--sc-head-text);
 }
 
 .pointsRowSub {
@@ -359,8 +359,8 @@
 }
 
 .totalsPointsCell {
-  background-color: #dce6f7 !important;
-  border-left: 1.5px solid #9bb2d8;
+  background-color: var(--sc-head-bg) !important;
+  border-left: 1.5px solid var(--sc-head-border);
   font-family: var(--font-sans);
   font-size: 0.9rem;
   font-weight: 800;

@@ -1,9 +1,12 @@
 /* Global Monday League Styles (Plain CSS — No Tailwind) */
 
 :root {
+  color-scheme: light;
+
   --bg-canvas: #f2f6fc;
   --bg-surface: #ffffff;
   --bg-surface-subtle: #f7faff;
+  --bg-subtle: #f8fafc;
   --bg-header: #0f2d5c;
   --bg-header-hover: #173d7a;
 
@@ -26,6 +29,9 @@
 
   --red-600: #dc2626;
   --red-100: #fee2e2;
+  --error-bg: #fef2f2;
+  --error-bg-soft: #fff8f8;
+  --error-border: #fecaca;
 
   --indigo-700: #3949ab;
   --indigo-100: #e8eaf6;
@@ -33,20 +39,64 @@
   --text-primary: #0f1f38;
   --text-secondary: #415573;
   --text-muted: #5d7290;
+  --text-heading: #091d3e;
+  --text-accent: #0f2d5c;
+  --text-success: #166534;
+  --text-success-strong: #15803d;
+  --text-danger: #dc2626;
+  --text-indigo: #3949ab;
   --text-on-dark: #ffffff;
 
   --border-subtle: #d5e1f2;
   --border-strong: #b4c8e6;
+  --divider-soft: rgba(15, 45, 92, 0.08);
 
   --dot-blue: #0c2d6b;
 
   --team-a-text: #2c5282;
   --team-a-bg: #eef4fb;
   --team-a-border: #b8cde8;
+  --team-a-badge-bg: #2c5282;
 
   --team-b-text: #8b3a44;
   --team-b-bg: #fbf0f2;
   --team-b-border: #e6bfc5;
+  --team-b-badge-bg: #8b3a44;
+
+  /* Scorecard tokens */
+  --sc-outer-border: #8da7d2;
+  --sc-head-bg: #dce6f7;
+  --sc-head-strong-bg: #cddbf2;
+  --sc-head-border: #9bb2d8;
+  --sc-head-divider: #b8c9e4;
+  --sc-head-text: #162c4e;
+  --sc-head-meta: #3b5276;
+  --sc-arrow: #254574;
+  --sc-cell-border: #cbd7ea;
+  --sc-row-bg: #ffffff;
+  --sc-row-alt: #fafcff;
+  --sc-sticky-a: #f4f8fd;
+  --sc-sticky-a-border: #6b8ec2;
+  --sc-sticky-b: #fdf6f6;
+  --sc-sticky-b-border: #c47e85;
+  --sc-totals-bg: #f6f9fe;
+  --sc-points-bg: #eef4fc;
+  --sc-input-bg: #ffffff;
+  --sc-input-border: #8fa8d1;
+  --sc-input-filled-border: #6d8ec4;
+
+  /* Hole carousel tokens */
+  --hc-bg: #f3f4f6;
+  --hc-border: #94a3b8;
+  --hc-complete-bg: #f1f5f9;
+  --hc-complete-border: #7d96b8;
+  --hc-active-bg: #d8f3dc;
+  --hc-active-hover: #ccefd2;
+  --hc-active-border: #091d3e;
+  --hc-mini-a-bg: #bfd3fa;
+  --hc-mini-b-bg: #fbc6c0;
+  --hc-mini-text: #0f172a;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%231e3a8a' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -56,6 +106,96 @@
 
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #0b1220;
+  --bg-surface: #131d30;
+  --bg-surface-subtle: #19263e;
+  --bg-subtle: #162238;
+  --bg-header: #07101f;
+  --bg-header-hover: #173059;
+
+  --blue-200: #2b4775;
+  --blue-100: #1b2f52;
+  --blue-50: #15243d;
+
+  --green-25: #10241c;
+  --green-50: #122d22;
+  --green-100: #153d2b;
+  --green-200: #1f593e;
+
+  --red-100: #3d181e;
+  --error-bg: #311419;
+  --error-bg-soft: #2a1318;
+  --error-border: #7f2d38;
+
+  --indigo-100: #232a52;
+
+  --text-primary: #e8eef8;
+  --text-secondary: #a5b5cf;
+  --text-muted: #8498b8;
+  --text-heading: #f1f5fb;
+  --text-accent: #93c5fd;
+  --text-success: #86efac;
+  --text-success-strong: #4ade80;
+  --text-danger: #fca5a5;
+  --text-indigo: #a5b4fc;
+
+  --border-subtle: #253651;
+  --border-strong: #395075;
+  --divider-soft: rgba(148, 163, 184, 0.16);
+
+  --dot-blue: #60a5fa;
+
+  --team-a-text: #93c5fd;
+  --team-a-bg: #14253f;
+  --team-a-border: #2c4c7e;
+  --team-a-badge-bg: #2563eb;
+
+  --team-b-text: #fda4af;
+  --team-b-bg: #2f1921;
+  --team-b-border: #6d3140;
+  --team-b-badge-bg: #be123c;
+
+  /* Scorecard tokens */
+  --sc-outer-border: #354c72;
+  --sc-head-bg: #1b2b47;
+  --sc-head-strong-bg: #223557;
+  --sc-head-border: #3e5882;
+  --sc-head-divider: #2e4366;
+  --sc-head-text: #e2ecff;
+  --sc-head-meta: #a5b8d6;
+  --sc-arrow: #93c5fd;
+  --sc-cell-border: #253651;
+  --sc-row-bg: #131d30;
+  --sc-row-alt: #17233a;
+  --sc-sticky-a: #15253e;
+  --sc-sticky-a-border: #60a5fa;
+  --sc-sticky-b: #2e1921;
+  --sc-sticky-b-border: #fb7185;
+  --sc-totals-bg: #19263e;
+  --sc-points-bg: #1b2b47;
+  --sc-input-bg: #0f172a;
+  --sc-input-border: #46618c;
+  --sc-input-filled-border: #60a5fa;
+
+  /* Hole carousel tokens */
+  --hc-bg: #19263e;
+  --hc-border: #3c5275;
+  --hc-complete-bg: #1d2f4d;
+  --hc-complete-border: #55729e;
+  --hc-active-bg: #164430;
+  --hc-active-hover: #1b543c;
+  --hc-active-border: #4ade80;
+  --hc-mini-a-bg: #254d8a;
+  --hc-mini-b-bg: #7a2e3d;
+  --hc-mini-text: #f8fafc;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%2393c5fd' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
 *,
@@ -117,12 +257,12 @@ textarea:not(:disabled):focus-visible {
 }
 
 .tone-over {
-  color: var(--red-600);
+  color: var(--text-danger);
   font-weight: 700;
 }
 
 .tone-under {
-  color: var(--green-700);
+  color: var(--text-success-strong);
   font-weight: 700;
 }
 
@@ -165,14 +305,14 @@ textarea:not(:disabled):focus-visible {
 
 .export-banner-ok {
   background-color: var(--green-100);
-  color: var(--green-800);
+  color: var(--text-success);
   border: 1px solid var(--green-200);
 }
 
 .export-banner-err {
   background-color: var(--red-100);
-  color: var(--red-600);
-  border: 1px solid #fecaca;
+  color: var(--text-danger);
+  border: 1px solid var(--error-border);
 }
 
 .export-banner-close {

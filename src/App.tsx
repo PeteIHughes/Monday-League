@@ -16,7 +16,6 @@ import {
   addRosterPlayerToSheet,
   addSubPlayerToSheet,
   CONFIG_CSV_URL,
-  COURSES,
   exportCompletedRounds,
   loadAdminWeekData,
   loadLeagueData,
@@ -33,6 +32,7 @@ import type {
   AdminFeedback,
   AdminPlayerScoreEntry,
   AdminTeamPointsEntry,
+  Course,
   PageId,
   PersistedLeagueState,
   Player,
@@ -80,6 +80,7 @@ import {
   createEmptyHoleScores,
   createEmptyScoresMap,
 } from './utils/storage';
+import { applyTheme, getSavedTheme, saveTheme, type ThemeMode } from './utils/theme';
 
 type ConfirmMode = 'all' | 'scores' | 'hole' | null;
 type ExportMode = 'match' | 'noshow';
@@ -89,10 +90,24 @@ const FEEDBACK_AUTO_DISMISS_MS = 4000;
 export default function App() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [subs, setSubs] = useState<Player[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [roles, setRoles] = useState<UserRoleEntry[]>([]);
   const [currentUser, setCurrentUser] = useState<string | null>(null);
   const [switchUserOpen, setSwitchUserOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => getSavedTheme());
   const [week, setWeek] = useState<number | null>(null);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      saveTheme(next);
+      return next;
+    });
+  }, []);
   const [schedule, setSchedule] = useState<WeekSchedule[]>([]);
   const [standings, setStandings] = useState<TeamStanding[]>([]);
   const [handicaps, setHandicaps] = useState<PlayerHandicapEntry[]>([]);
@@ -273,6 +288,7 @@ export default function App() {
 
         setTeams(nextTeams);
         setSubs(nextSubs);
+        setCourses(loaded.courses);
         setRoles(loaded.roles);
         setSchedule(nextSchedule);
         setStandings(loaded.standings);
@@ -325,7 +341,7 @@ export default function App() {
         const effectiveAbsentSet = buildAbsentNameSet(nextStatuses, effectiveWeek);
         const scheduledEntry = getWeekScheduleEntry(nextSchedule, effectiveWeek);
         const scheduledCourse = scheduledEntry
-          ? resolveCourseFromSchedule(scheduledEntry.course, COURSES)
+          ? resolveCourseFromSchedule(scheduledEntry.course, loaded.courses)
           : null;
 
         setState((prev) => {
@@ -393,8 +409,11 @@ export default function App() {
 
           let nextCourseId = prev.courseId;
           if (scheduledCourse && effectiveWeek !== null) {
+            const hasValidCourse =
+              Boolean(prev.courseId) &&
+              loaded.courses.some((c) => c.id === prev.courseId);
             if (
-              !prev.courseId ||
+              !hasValidCourse ||
               (autoCourseWeekRef.current !== effectiveWeek && !hasEnteredScores)
             ) {
               if (nextCourseId !== scheduledCourse.id) {
@@ -457,8 +476,8 @@ export default function App() {
   }, [adminFeedback]);
 
   const selectedCourse = useMemo(
-    () => COURSES.find((c) => c.id === state.courseId) ?? null,
-    [state.courseId]
+    () => courses.find((c) => c.id === state.courseId) ?? null,
+    [courses, state.courseId]
   );
 
   const teamAInfo = useMemo(
@@ -1362,6 +1381,8 @@ export default function App() {
         activePage={state.page}
         isAdmin={isCurrentUserAdmin}
         currentUser={currentUser}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onNavigate={handleNavigate}
         onSwitchUser={() => setSwitchUserOpen(true)}
       />
@@ -1392,7 +1413,7 @@ export default function App() {
             week={week}
             scheduledDate={getWeekScheduleEntry(schedule, week)?.date ?? null}
             isWeekLoading={isWeekLoading}
-            courses={COURSES}
+            courses={courses}
             selectedCourse={selectedCourse}
             teams={teams}
             subs={subs}
@@ -1512,7 +1533,7 @@ export default function App() {
           <AdminPage
             week={week}
             isLoading={isWeekLoading}
-            courses={COURSES}
+            courses={courses}
             teams={teams}
             subs={subs}
             schedule={schedule}

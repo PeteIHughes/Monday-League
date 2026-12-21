@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PageId } from '../types/league';
+import type { ThemeMode } from '../utils/theme';
 import styles from './TopNav.module.css';
 
 interface TopNavProps {
   activePage: PageId;
   isAdmin: boolean;
   currentUser: string | null;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onNavigate: (page: PageId) => void;
   onSwitchUser: () => void;
 }
@@ -35,6 +38,8 @@ export function TopNav({
   activePage,
   isAdmin,
   currentUser,
+  theme,
+  onToggleTheme,
   onNavigate,
   onSwitchUser,
 }: TopNavProps) {
@@ -93,22 +98,74 @@ export function TopNav({
       <div className={styles.inner}>
         <div className={styles.topRow}>
           <span className={styles.brand}>Monday League</span>
-          {currentUser && (
+          <div className={styles.headerControls}>
             <button
-              id="switch-user-btn"
+              id="theme-toggle-btn"
               type="button"
-              className={styles.userSwitchBtn}
-              aria-label={`Signed in as ${currentUser}. Switch user`}
-              title={`Signed in as ${currentUser} (click to switch)`}
-              onClick={() => {
-                setMoreOpen(false);
-                onSwitchUser();
-              }}
+              className={styles.themeToggleBtn}
+              aria-label={
+                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+              }
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={onToggleTheme}
             >
-              <span className={styles.userName}>{currentUser}</span>
-              <span className={styles.switchHint}>Switch</span>
+              {theme === 'dark' ? (
+                <>
+                  <svg
+                    className={styles.themeIcon}
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <circle cx="10" cy="10" r="3.5" stroke="currentColor" strokeWidth="1.8" />
+                    <path
+                      d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M15.3 4.7L14 6M6 14l-1.3 1.3"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className={styles.themeLabelShort}>Light</span>
+                  <span className={styles.themeLabelFull}>Light Mode</span>
+                </>
+              ) : (
+                <>
+                  <svg
+                    className={styles.themeIcon}
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M16.2 12.6A6.5 6.5 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span className={styles.themeLabelShort}>Dark</span>
+                  <span className={styles.themeLabelFull}>Dark Mode</span>
+                </>
+              )}
             </button>
-          )}
+            {currentUser && (
+              <button
+                id="switch-user-btn"
+                type="button"
+                className={styles.userSwitchBtn}
+                aria-label={`Signed in as ${currentUser}. Switch user`}
+                title={`Signed in as ${currentUser} (click to switch)`}
+                onClick={() => {
+                  setMoreOpen(false);
+                  onSwitchUser();
+                }}
+              >
+                <span className={styles.userName}>{currentUser}</span>
+                <span className={styles.switchHint}>Switch</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Desktop / Tablet: single-row horizontal navigation */}

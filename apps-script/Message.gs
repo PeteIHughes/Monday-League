@@ -118,7 +118,7 @@ function buildScoresHtmlTables_(rows) {
         if (p.isFullNoShow) {
           return (
             `<tr>` +
-            `<td colspan="2" style="padding:3px 0;color:#475569;">No-Show</td>` +
+            `<td colspan="2" style="${EMAIL_STYLES.scoreCardNoShow}">No-Show</td>` +
             `</tr>`
           );
         }
@@ -128,27 +128,27 @@ function buildScoresHtmlTables_(rows) {
         );
         return (
           `<tr>` +
-          `<td style="padding:3px 16px 3px 0;width:160px;vertical-align:top;color:#0f1f38;">${escapeHtml_(p.name)}</td>` +
-          `<td style="padding:3px 0;vertical-align:top;color:#0f1f38;font-variant-numeric:tabular-nums;white-space:nowrap;">${scoreHtml}</td>` +
+          `<td style="${EMAIL_STYLES.scoreCardPlayerName}">${escapeHtml_(p.name)}</td>` +
+          `<td style="${EMAIL_STYLES.scoreCardPlayerScore}">${scoreHtml}</td>` +
           `</tr>`
         );
       })
       .join("");
 
     return (
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 16px 0;width:100%;max-width:360px;border:1px solid #d5e1f2;border-radius:6px;background-color:#f8fbff;">` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.scoreCardTable}">` +
       `<tr>` +
-      `<td colspan="2" style="padding:8px 12px 6px 12px;font-weight:700;color:#0f2d5c;border-bottom:1px solid #e2eaf6;background-color:#eef4fc;">${escapeHtml_(team.teamLabel)}</td>` +
+      `<td colspan="2" style="${EMAIL_STYLES.scoreCardHeader}">${escapeHtml_(team.teamLabel)}</td>` +
       `</tr>` +
       `<tr>` +
-      `<td colspan="2" style="padding:6px 12px 4px 12px;">` +
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;">` +
+      `<td colspan="2" style="${EMAIL_STYLES.scoreCardBodyCell}">` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.scoreCardInnerTable}">` +
       playerRowsHtml +
       `</table>` +
       `</td>` +
       `</tr>` +
       `<tr>` +
-      `<td colspan="2" style="padding:4px 12px 8px 12px;font-size:13px;font-weight:600;color:#334155;border-top:1px solid #e2eaf6;">` +
+      `<td colspan="2" style="${EMAIL_STYLES.scoreCardFooter}">` +
       `Match Pts: ${escapeHtml_(team.matchPts)}&nbsp;&nbsp;&middot;&nbsp;&nbsp;Team Pts: ${escapeHtml_(team.teamPts)}` +
       `</td>` +
       `</tr>` +
@@ -160,11 +160,7 @@ function buildScoresHtmlTables_(rows) {
 }
 
 function wrapEmailHtml_(contentHtml) {
-  return (
-    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#0f1f38;max-width:600px;">` +
-    contentHtml +
-    `</div>`
-  );
+  return `<div style="${EMAIL_STYLES.wrapper}">${contentHtml}</div>`;
 }
 
 function buildSubmissionSubject(week) {
@@ -192,7 +188,7 @@ function buildSubmissionHtmlBody(week, rows, timestamp, submittedBy) {
     : "";
   const headerHtml = `Week <strong>${escapeHtml_(week)}</strong> scores submitted${byHtml}, ${escapeHtml_(formattedTime)}`;
   return wrapEmailHtml_(
-    `<p style="margin:0 0 14px 0;color:#0f1f38;">${headerHtml}</p>` +
+    `<p style="${EMAIL_STYLES.introParagraph}">${headerHtml}</p>` +
       buildScoresHtmlTables_(rows),
   );
 }
@@ -211,7 +207,7 @@ function buildFullWeekHtmlBody(week, weekRows, timestamp) {
   const formattedTime = formatTimestamp_(timestamp);
   const headerHtml = `All 8 teams have reported for Week <strong>${escapeHtml_(week)}</strong>, ${escapeHtml_(formattedTime)}`;
   return wrapEmailHtml_(
-    `<p style="margin:0 0 14px 0;color:#0f1f38;">${headerHtml}</p>` +
+    `<p style="${EMAIL_STYLES.introParagraph}">${headerHtml}</p>` +
       buildScoresHtmlTables_(weekRows),
   );
 }
@@ -269,7 +265,7 @@ function buildWeeklyEmailBody(
   }
   sections.push(absenceLines.join("\n"));
 
-  const hcpLines = ["PLAYERS & HANDICAPS"];
+  const hcpLines = ["PLAYERS / HANDICAPS"];
   if (teamPlayers && teamPlayers.length > 0) {
     const maxNameLen = Math.max(
       ...teamPlayers.map((p) => `${p.name}${p.teamLabel ? ` (${p.teamLabel})` : ""}`.length),
@@ -286,7 +282,7 @@ function buildWeeklyEmailBody(
   if (subPlayers && subPlayers.length > 0) {
     const maxSubLen = Math.max(...subPlayers.map((s) => s.name.length), 10);
     hcpLines.push("");
-    hcpLines.push("SUBSTITUTES & HANDICAPS");
+    hcpLines.push("SUBSTITUTES / HANDICAPS");
     subPlayers.forEach((s) => {
       const hcpText = s.handicap !== "" && s.handicap !== null ? s.handicap : "-";
       hcpLines.push(`${padRight_(s.name, maxSubLen + 2)}Hcp: ${hcpText}`);
@@ -311,7 +307,7 @@ function buildWeeklyEmailBody(
 }
 
 function buildWeeklySectionHeading_(title) {
-  return `<h3 style="margin:18px 0 8px 0;font-size:13px;font-weight:700;letter-spacing:0.03em;color:#0f2d5c;text-transform:uppercase;border-bottom:2px solid #cbdcf4;padding-bottom:4px;">${escapeHtml_(title)}</h3>`;
+  return `<h3 style="${EMAIL_STYLES.sectionHeading}">${escapeHtml_(title)}</h3>`;
 }
 
 function buildWeeklyEmailHtmlBody(
@@ -334,9 +330,9 @@ function buildWeeklyEmailHtmlBody(
     metaParts.push(`Course: ${scheduleInfo.course}`);
   }
   parts.push(
-    `<h2 style="margin:0 0 4px 0;font-size:17px;color:#0f2d5c;">${escapeHtml_(`SCHEDULE - WEEK ${week}`)}</h2>` +
+    `<h2 style="${EMAIL_STYLES.weeklyTitle}">${escapeHtml_(`SCHEDULE - WEEK ${week}`)}</h2>` +
       (metaParts.length > 0
-        ? `<p style="margin:0 0 8px 0;font-weight:600;color:#415573;">${escapeHtml_(metaParts.join("  |  "))}</p>`
+        ? `<p style="${EMAIL_STYLES.weeklyMeta}">${escapeHtml_(metaParts.join("  |  "))}</p>`
         : ""),
   );
 
@@ -347,30 +343,30 @@ function buildWeeklyEmailHtmlBody(
   if (matchups && matchups.length > 0) {
     const rowsHtml = matchups
       .map((m, idx) => {
-        const bg = idx % 2 === 1 ? "background-color:#f7faff;" : "";
+        const bg = idx % 2 === 1 ? EMAIL_STYLES.zebraRow : "";
         const vsMatch = String(m).match(/^(.+?)\s+vs\s+(.+)$/i);
         if (vsMatch) {
           return (
             `<tr style="${bg}">` +
-            `<td style="padding:6px 10px;border-bottom:1px solid #e2eaf6;vertical-align:top;">${formatMatchupTeamHtml_(vsMatch[1])}</td>` +
-            `<td style="padding:6px 8px;border-bottom:1px solid #e2eaf6;color:#5d7290;font-weight:700;text-align:center;vertical-align:top;white-space:nowrap;">vs</td>` +
-            `<td style="padding:6px 10px;border-bottom:1px solid #e2eaf6;vertical-align:top;">${formatMatchupTeamHtml_(vsMatch[2])}</td>` +
+            `<td style="${EMAIL_STYLES.matchupCell}">${formatMatchupTeamHtml_(vsMatch[1])}</td>` +
+            `<td style="${EMAIL_STYLES.matchupVsCell}">vs</td>` +
+            `<td style="${EMAIL_STYLES.matchupCell}">${formatMatchupTeamHtml_(vsMatch[2])}</td>` +
             `</tr>`
           );
         }
         return (
           `<tr style="${bg}">` +
-          `<td colspan="3" style="padding:6px 10px;border-bottom:1px solid #e2eaf6;">${escapeHtml_(m)}</td>` +
+          `<td colspan="3" style="${EMAIL_STYLES.matchupFallbackCell}">${escapeHtml_(m)}</td>` +
           `</tr>`
         );
       })
       .join("");
     matchupsHtml +=
-      `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;border:1px solid #d5e1f2;">` +
+      `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.matchupsTable}">` +
       rowsHtml +
       `</table>`;
   } else {
-    matchupsHtml += `<p style="margin:4px 0;color:#5d7290;">No matchups scheduled.</p>`;
+    matchupsHtml += `<p style="${EMAIL_STYLES.emptyNote}">No matchups scheduled.</p>`;
   }
   parts.push(matchupsHtml);
 
@@ -379,58 +375,58 @@ function buildWeeklyEmailHtmlBody(
   if (absences && absences.length > 0) {
     const aRows = absences
       .map((entry, idx) => {
-        const bg = idx % 2 === 1 ? "background-color:#f7faff;" : "";
+        const bg = idx % 2 === 1 ? EMAIL_STYLES.zebraRow : "";
         const m = String(entry || "").trim().match(/^(.*?)\s*\(([^()]+)\)$/);
         const name = m ? m[1].trim() : String(entry || "").trim();
         const team = m ? m[2].trim() : "";
         return (
           `<tr style="${bg}">` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;">${escapeHtml_(name)}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;color:#415573;">${escapeHtml_(team)}</td>` +
+          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(name)}</td>` +
+          `<td style="${EMAIL_STYLES.tdMuted}">${escapeHtml_(team)}</td>` +
           `</tr>`
         );
       })
       .join("");
     absencesHtml +=
-      `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;max-width:420px;border:1px solid #d5e1f2;">` +
-      `<tr style="background-color:#eef4fc;color:#0f2d5c;">` +
-      `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Player</th>` +
-      `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Team</th>` +
+      `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
+      `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
+      `<th align="left" style="${EMAIL_STYLES.th}">Player</th>` +
+      `<th align="left" style="${EMAIL_STYLES.th}">Team</th>` +
       `</tr>` +
       aRows +
       `</table>`;
   } else {
-    absencesHtml += `<p style="margin:4px 0;color:#5d7290;">None reported.</p>`;
+    absencesHtml += `<p style="${EMAIL_STYLES.emptyNote}">None reported.</p>`;
   }
   parts.push(absencesHtml);
 
   // Players & Handicaps table
-  let hcpHtml = buildWeeklySectionHeading_("PLAYERS & HANDICAPS");
+  let hcpHtml = buildWeeklySectionHeading_("PLAYERS / HANDICAPS");
   if (teamPlayers && teamPlayers.length > 0) {
     const pRows = teamPlayers
       .map((p, idx) => {
-        const bg = idx % 2 === 1 ? "background-color:#f7faff;" : "";
+        const bg = idx % 2 === 1 ? EMAIL_STYLES.zebraRow : "";
         const hcpText = p.handicap !== "" && p.handicap !== null ? p.handicap : "-";
         return (
           `<tr style="${bg}">` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;">${escapeHtml_(p.name)}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;color:#415573;">${escapeHtml_(p.teamLabel || "")}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${escapeHtml_(hcpText)}</td>` +
+          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(p.name)}</td>` +
+          `<td style="${EMAIL_STYLES.tdMuted}">${escapeHtml_(p.teamLabel || "")}</td>` +
+          `<td style="${EMAIL_STYLES.tdNumBold}">${escapeHtml_(hcpText)}</td>` +
           `</tr>`
         );
       })
       .join("");
     hcpHtml +=
-      `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;max-width:420px;border:1px solid #d5e1f2;">` +
-      `<tr style="background-color:#eef4fc;color:#0f2d5c;">` +
-      `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Player</th>` +
-      `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Team</th>` +
-      `<th align="right" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Hcp</th>` +
+      `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
+      `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
+      `<th align="left" style="${EMAIL_STYLES.th}">Player</th>` +
+      `<th align="left" style="${EMAIL_STYLES.th}">Team</th>` +
+      `<th align="right" style="${EMAIL_STYLES.th}">Hcp</th>` +
       `</tr>` +
       pRows +
       `</table>`;
   } else {
-    hcpHtml += `<p style="margin:4px 0;color:#5d7290;">No players listed.</p>`;
+    hcpHtml += `<p style="${EMAIL_STYLES.emptyNote}">No players listed.</p>`;
   }
   parts.push(hcpHtml);
 
@@ -438,22 +434,22 @@ function buildWeeklyEmailHtmlBody(
   if (subPlayers && subPlayers.length > 0) {
     const sRows = subPlayers
       .map((s, idx) => {
-        const bg = idx % 2 === 1 ? "background-color:#f7faff;" : "";
+        const bg = idx % 2 === 1 ? EMAIL_STYLES.zebraRow : "";
         const hcpText = s.handicap !== "" && s.handicap !== null ? s.handicap : "-";
         return (
           `<tr style="${bg}">` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;">${escapeHtml_(s.name)}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${escapeHtml_(hcpText)}</td>` +
+          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(s.name)}</td>` +
+          `<td style="${EMAIL_STYLES.tdNumBold}">${escapeHtml_(hcpText)}</td>` +
           `</tr>`
         );
       })
       .join("");
     parts.push(
-      buildWeeklySectionHeading_("SUBSTITUTES & HANDICAPS") +
-        `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;max-width:420px;border:1px solid #d5e1f2;">` +
-        `<tr style="background-color:#eef4fc;color:#0f2d5c;">` +
-        `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Substitute</th>` +
-        `<th align="right" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Hcp</th>` +
+      buildWeeklySectionHeading_("SUBSTITUTES / HANDICAPS") +
+        `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
+        `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
+        `<th align="left" style="${EMAIL_STYLES.th}">Substitute</th>` +
+        `<th align="right" style="${EMAIL_STYLES.th}">Hcp</th>` +
         `</tr>` +
         sRows +
         `</table>`,
@@ -465,30 +461,30 @@ function buildWeeklyEmailHtmlBody(
   if (standings && standings.length > 0) {
     const stRows = standings
       .map((row, idx) => {
-        const bg = idx % 2 === 1 ? "background-color:#f7faff;" : "";
+        const bg = idx % 2 === 1 ? EMAIL_STYLES.zebraRow : "";
         const rankLabel = row.isTied ? `T${row.rank}` : `${row.rank}`;
         return (
           `<tr style="${bg}">` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;color:#415573;">${escapeHtml_(rankLabel)}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;">${escapeHtml_(row.teamLabel)}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml_(row.matchPoints)}</td>` +
-          `<td style="padding:5px 10px;border-bottom:1px solid #e2eaf6;text-align:right;font-variant-numeric:tabular-nums;color:#415573;">${escapeHtml_(row.totalPoints)}</td>` +
+          `<td style="${EMAIL_STYLES.tdMuted}">${escapeHtml_(rankLabel)}</td>` +
+          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(row.teamLabel)}</td>` +
+          `<td style="${EMAIL_STYLES.tdNum}">${escapeHtml_(row.matchPoints)}</td>` +
+          `<td style="${EMAIL_STYLES.tdNumMuted}">${escapeHtml_(row.totalPoints)}</td>` +
           `</tr>`
         );
       })
       .join("");
     pointsHtml +=
-      `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;max-width:420px;border:1px solid #d5e1f2;">` +
-      `<tr style="background-color:#eef4fc;color:#0f2d5c;">` +
-      `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Rank</th>` +
-      `<th align="left" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Team</th>` +
-      `<th align="right" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Match Pts</th>` +
-      `<th align="right" style="padding:6px 10px;font-size:12px;border-bottom:1px solid #cbdcf4;">Total Pts</th>` +
+      `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
+      `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
+      `<th align="left" style="${EMAIL_STYLES.th}">Rank</th>` +
+      `<th align="left" style="${EMAIL_STYLES.th}">Team</th>` +
+      `<th align="right" style="${EMAIL_STYLES.th}">Match Pts</th>` +
+      `<th align="right" style="${EMAIL_STYLES.th}">Total Pts</th>` +
       `</tr>` +
       stRows +
       `</table>`;
   } else {
-    pointsHtml += `<p style="margin:4px 0;color:#5d7290;">No team points recorded yet.</p>`;
+    pointsHtml += `<p style="${EMAIL_STYLES.emptyNote}">No team points recorded yet.</p>`;
   }
   parts.push(pointsHtml);
 

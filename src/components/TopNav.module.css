@@ -34,6 +34,53 @@
   line-height: 1.2;
 }
 
+.headerControls {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.themeToggleBtn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.95);
+  border-radius: var(--radius-sm);
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.themeToggleBtn:hover {
+  background-color: var(--bg-header-hover);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+
+.themeIcon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.themeLabelFull {
+  display: none;
+}
+
+.themeLabelShort {
+  display: inline;
+}
+
 .userSwitchBtn {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.28);
@@ -49,8 +96,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 58%;
-  flex-shrink: 0;
+  max-width: 136px;
+  flex-shrink: 1;
 }
 
 .userSwitchBtn:hover {
@@ -161,12 +208,12 @@
 
 .moreMenuItem:hover {
   background-color: var(--blue-50);
-  color: var(--blue-900);
+  color: var(--text-accent);
 }
 
 .moreMenuItemActive {
   background-color: var(--green-100);
-  color: var(--green-800);
+  color: var(--text-success);
   font-weight: 700;
 }
 
@@ -203,8 +250,19 @@
     min-width: 0;
   }
 
-  .userSwitchBtn {
+  .headerControls {
     order: 3;
+    flex-shrink: 0;
+    gap: 8px;
+  }
+
+  .themeToggleBtn {
+    min-height: 34px;
+    font-size: 0.76rem;
+    padding: 0 9px;
+  }
+
+  .userSwitchBtn {
     max-width: 150px;
     min-height: 34px;
     font-size: 0.76rem;
@@ -255,6 +313,14 @@
 
   .desktopNav {
     gap: 5px;
+  }
+
+  .themeLabelShort {
+    display: none;
+  }
+
+  .themeLabelFull {
+    display: inline;
   }
 
   .navButton {

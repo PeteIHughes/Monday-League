@@ -5,7 +5,6 @@ import {
   addSubPlayerToSheet,
   buildSheetCsvUrlFromGid,
   CONFIG_CSV_URL,
-  COURSES,
   exportCompletedRounds,
   getActiveEndpoints,
   loadAdminWeekData,
@@ -17,6 +16,7 @@ import {
   parseAdminWeekCsv,
   parseConfigCsv,
   parseConfigCsvEntries,
+  parseCoursesCsv,
   parseHandicapsCsv,
   parsePlayerStatusCsv,
   parsePointsCsv,
@@ -33,7 +33,7 @@ import {
   saveWeekScheduleToSheet,
   verifyAdminPassword,
 } from '../data/leagueData';
-import type { Player, Team } from '../types/league';
+import type { Course, Player, Team } from '../types/league';
 import {
   applyRosterAddition,
   applySubAddition,
@@ -113,6 +113,37 @@ const TEST_SUBS: Player[] = [
   { name: 'Ed Held', handicap: 8 },
   { name: 'Mark W', handicap: 18 },
   { name: 'Chris', handicap: 36 },
+];
+
+const TEST_COURSES: Course[] = [
+  {
+    id: 'lake-front',
+    name: 'Lake Front',
+    pars: [3, 5, 4, 4, 3, 4, 5, 3, 4],
+    strokeIndex: [5, 3, 6, 1, 7, 4, 2, 8, 9],
+    strokeIndexDisp: [10, 6, 12, 2, 14, 8, 4, 16, 18],
+  },
+  {
+    id: 'lake-back',
+    name: 'Lake Back',
+    pars: [4, 4, 4, 4, 3, 5, 4, 5, 3],
+    strokeIndex: [5, 8, 9, 4, 1, 6, 3, 2, 7],
+    strokeIndexDisp: [9, 15, 17, 7, 1, 11, 5, 3, 13],
+  },
+  {
+    id: 'river-front',
+    name: 'River Front',
+    pars: [4, 4, 5, 4, 3, 4, 3, 4, 4],
+    strokeIndex: [2, 3, 1, 4, 6, 8, 9, 5, 7],
+    strokeIndexDisp: [4, 6, 2, 8, 12, 16, 18, 10, 14],
+  },
+  {
+    id: 'river-back',
+    name: 'River Back',
+    pars: [5, 4, 4, 4, 4, 3, 4, 3, 5],
+    strokeIndex: [2, 3, 4, 7, 8, 9, 5, 1, 6],
+    strokeIndexDisp: [3, 5, 7, 13, 15, 17, 9, 1, 11],
+  },
 ];
 
 test('calculateDots follows 9-hole handicap dot allocation formula', () => {
@@ -204,7 +235,7 @@ test('lowest handicap player gets 0 dots and others get dots relative to lowest 
 });
 
 test('hole match-play points allocate 4 pts per hole using relative handicaps', () => {
-  const course = COURSES[0]; // Lake Front, Hole 0: par 3, SI 5
+  const course = TEST_COURSES[0]; // Lake Front, Hole 0: par 3, SI 5
   const teamA = resolveTeamActivePlayers(
     'A',
     { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
@@ -242,7 +273,7 @@ test('hole match-play points allocate 4 pts per hole using relative handicaps', 
 });
 
 test('single-player no-show doubles single player net for Combined Team Net', () => {
-  const course = COURSES[0]; // Hole 0: Par 3, SI 5
+  const course = TEST_COURSES[0]; // Hole 0: Par 3, SI 5
   // Team A has only Pete H (Hcp 2 -> rel 0 -> 0 dots on SI 5)
   const teamA = resolveTeamActivePlayers(
     'A',
@@ -274,7 +305,7 @@ test('single-player no-show doubles single player net for Combined Team Net', ()
 });
 
 test('full-team no-show uses scratch player (Hcp 0) shooting +6 across hardest 6 SI holes', () => {
-  const course = COURSES[0]; // Lake Front
+  const course = TEST_COURSES[0]; // Lake Front
   // Verify ghost shoots +6 total over par across all 9 holes
   const courseParTotal = course.pars.reduce((a, b) => a + b, 0);
   const ghostTotal = course.pars.reduce(
@@ -333,7 +364,7 @@ test('areAllNineHolesCompleted only returns true when all active players have 9 
 });
 
 test('computePlayerTotals sums gross, net, and adjusted totals for completed holes', () => {
-  const course = COURSES[0]; // Hole 0 par 3 (SI 5), Hole 1 par 5 (SI 3)
+  const course = TEST_COURSES[0]; // Hole 0 par 3 (SI 5), Hole 1 par 5 (SI 3)
   const scores = [7, 6, null, null, null, null, null, null, null];
   // Hcp 3 -> 0 dots on SI 5, 1 dot on SI 3
   // Hole 0: gross 7 (par 3 -> adj 6, net 7)
@@ -390,7 +421,7 @@ test('CSV parsers handle Roster CSV and Subs CSV formats with BOM and CRLF', () 
 test('CONFIG_CSV_URL resolves update endpoint and exportCompletedRounds sends expected { week, course, rows } payload', async () => {
   assert.ok(CONFIG_CSV_URL.startsWith('https://docs.google.com/spreadsheets/'));
 
-  const course = COURSES[0];
+  const course = TEST_COURSES[0];
   const teamA = resolveTeamActivePlayers(
     'A',
     { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
@@ -579,7 +610,7 @@ test('buildNoShowExportPayload builds one dummy row per team with 0 match points
 });
 
 test('buildExportPayload includes one dummy No-Show row when an entire opposing team is absent', () => {
-  const course = COURSES[0];
+  const course = TEST_COURSES[0];
   const teamA = resolveTeamActivePlayers(
     'A',
     { teamName: '1', slots: [{ isNoShow: false, subName: null }, { isNoShow: false, subName: null }] },
@@ -897,6 +928,34 @@ test('parsePlayerStatusCsv parses 2-column Name,Status Google Sheet CSV with bla
   assert.equal(phil.status, 'present');
 });
 
+test('parsePlayerStatusCsv parses multi-week matrix CSV (Week 1..Week N) and matches exact week absences', () => {
+  const csv = [
+    '\uFEFFName,Week 1,Week 2,Week 3,Week 7,Week 8,Week 9,Week 10',
+    'Pete H,,,,,,,',
+    'Mark T,,,,,,Absent,',
+    'John,,,,Absent,,,',
+    'Bob,,,,,Absent,,',
+    'Tom W,,,,,,No Show,',
+    'Doug,,,,,,X,',
+  ].join('\r\n');
+
+  const records = parsePlayerStatusCsv(csv, 9);
+  const week9Absent = buildAbsentNameSet(records, 9);
+  assert.deepEqual(
+    Array.from(week9Absent).sort(),
+    ['doug', 'mark t', 'tom w']
+  );
+
+  const week7Absent = buildAbsentNameSet(records, 7);
+  assert.deepEqual(Array.from(week7Absent), ['john']);
+
+  const week8Absent = buildAbsentNameSet(records, 8);
+  assert.deepEqual(Array.from(week8Absent), ['bob']);
+
+  const week10Absent = buildAbsentNameSet(records, 10);
+  assert.equal(week10Absent.size, 0);
+});
+
 test('applyAbsentPlayersToMatchState checks No-Show for absent players on selected teams without altering others', () => {
   const scores = createEmptyScoresMap();
   scores.A0[0] = 4;
@@ -1155,7 +1214,7 @@ test('gross hole scores support 1 through 12 for entry, completion, adjusted tot
   assert.equal(MAX_HOLE_SCORE, 12);
   assert.deepEqual([...SCORE_OPTIONS], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
-  const course = COURSES[0]; // Hole 0 par 3 (SI 5), Hole 1 par 5 (SI 3), Hole 2 par 4 (SI 1)
+  const course = TEST_COURSES[0]; // Hole 0 par 3 (SI 5), Hole 1 par 5 (SI 3), Hole 2 par 4 (SI 1)
   const metrics12 = computeHolePlayerMetrics(12, 4, 1, 2);
   assert.equal(metrics12.gross, 12);
   assert.equal(metrics12.grossDiffText, '+8');
@@ -1440,8 +1499,8 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
   // Course and date resolution from WeekSchedule
   const wk1Entry = getWeekScheduleEntry(parsed, 1);
   assert.equal(wk1Entry?.date, '27-Apr-2027');
-  assert.equal(resolveCourseFromSchedule(wk1Entry?.course ?? '', COURSES)?.id, 'lake-front');
-  assert.equal(resolveCourseFromSchedule('river back', COURSES)?.id, 'river-back');
+  assert.equal(resolveCourseFromSchedule(wk1Entry?.course ?? '', TEST_COURSES)?.id, 'lake-front');
+  assert.equal(resolveCourseFromSchedule('river back', TEST_COURSES)?.id, 'river-back');
 
   // Bidirectional opponent lookup across Match 1..4 (handles both numeric & legacy Team X refs)
   assert.equal(findScheduledOpponentTeamName(parsed, 1, '1', TEST_TEAMS), '2');
@@ -2009,6 +2068,76 @@ test('parseConfigCsv accepts both Role and Roles keys and parseRolesCsv/isAdminU
     assert.equal(loaded.roles.length, 4);
     assert.equal(isAdminUser('Alice A', loaded.roles), true);
     assert.equal(isAdminUser('Bob B', loaded.roles), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetActiveEndpoints();
+  }
+});
+
+test('parseCoursesCsv handles 2-row-per-course layout, derives strokeIndex from SI Disp, supports explicit SI, and loads via Config key Courses', async () => {
+  const coursesCsv = [
+    '\uFEFFCourse,Type,1,2,3,4,5,6,7,8,9',
+    'Lake Front,Par,3,5,4,4,3,4,5,3,4',
+    'Lake Front,SI Disp,10,6,12,2,14,8,4,16,18',
+    'Lake Back,Par,4,4,4,4,3,5,4,5,3',
+    'Lake Back,SI Disp,9,15,17,7,1,11,5,3,13',
+    'River Front,Par,4,4,5,4,3,4,3,4,4',
+    'River Front,SI Disp,4,6,2,8,12,16,18,10,14',
+    'River Back,Par,5,4,4,4,4,3,4,3,5',
+    'River Back,SI Disp,3,5,7,13,15,17,9,1,11',
+  ].join('\r\n');
+
+  const parsed = parseCoursesCsv(coursesCsv);
+  assert.deepEqual(parsed, TEST_COURSES);
+
+  // Supports optional explicit SI row and skips incomplete courses
+  const mixedCsv = [
+    'Course,Type,1,2,3,4,5,6,7,8,9',
+    'Custom Nine,par,4,4,4,4,4,4,4,4,4',
+    'Custom Nine,si,9,8,7,6,5,4,3,2,1',
+    'Custom Nine,si disp,18,16,14,12,10,8,6,4,2',
+    'Incomplete Nine,Par,4,4,4,4,4,4,4,4,4',
+    'Bad Row,Par,4,4,4',
+  ].join('\n');
+  const mixed = parseCoursesCsv(mixedCsv);
+  assert.equal(mixed.length, 1);
+  assert.deepEqual(mixed[0], {
+    id: 'custom-nine',
+    name: 'Custom Nine',
+    pars: [4, 4, 4, 4, 4, 4, 4, 4, 4],
+    strokeIndex: [9, 8, 7, 6, 5, 4, 3, 2, 1],
+    strokeIndexDisp: [18, 16, 14, 12, 10, 8, 6, 4, 2],
+  });
+
+  // Config CSV resolves both Courses and Course keys
+  const expectedBase =
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub';
+  assert.equal(
+    parseConfigCsv('Key,URL/Gid\nCourses,1356331257\n').coursesUrl,
+    `${expectedBase}?gid=1356331257&single=true&output=csv`
+  );
+  assert.equal(
+    parseConfigCsv('Key,URL/Gid\nCourse,1356331257\n').coursesUrl,
+    `${expectedBase}?gid=1356331257&single=true&output=csv`
+  );
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const u = String(url);
+    if (u.startsWith(CONFIG_CSV_URL)) {
+      return new Response('Key,URL/Gid\nCourses,1356331257\n', { status: 200 });
+    }
+    if (u.startsWith(`${expectedBase}?gid=1356331257&single=true&output=csv`)) {
+      return new Response(coursesCsv, { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    resetActiveEndpoints();
+    const loaded = await loadLeagueData();
+    assert.equal(loaded.source, 'live');
+    assert.deepEqual(loaded.courses, TEST_COURSES);
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();

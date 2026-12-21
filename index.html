@@ -12,6 +12,33 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        var key = 'monday_league_theme';
+        var theme = 'light';
+        var found = false;
+        try {
+          var parts = document.cookie ? document.cookie.split(';') : [];
+          for (var i = 0; i < parts.length; i++) {
+            var kv = parts[i].split('=');
+            if (kv[0].trim() === key) {
+              var val = decodeURIComponent(kv.slice(1).join('=')).trim().toLowerCase();
+              if (val === 'dark' || val === 'light') {
+                theme = val;
+                found = true;
+              }
+              break;
+            }
+          }
+          if (!found) {
+            var stored = window.localStorage.getItem(key);
+            if (stored === 'dark' || stored === 'light') theme = stored;
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

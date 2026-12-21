@@ -34,6 +34,7 @@ export interface SheetEndpoints {
   subsUrl: string;
   absencesUrl: string;
   scheduleUrl: string;
+  coursesUrl: string;
   pointsUrl: string;
   handicapsUrl: string;
   adminUrl: string;
@@ -47,6 +48,7 @@ function createEmptyEndpoints(): SheetEndpoints {
     subsUrl: '',
     absencesUrl: '',
     scheduleUrl: '',
+    coursesUrl: '',
     pointsUrl: '',
     handicapsUrl: '',
     adminUrl: '',
@@ -65,36 +67,165 @@ export function resetActiveEndpoints(): void {
   activeEndpoints = createEmptyEndpoints();
 }
 
-export const COURSES: Course[] = [
-  {
-    id: 'lake-front',
-    name: 'Lake Front',
-    pars: [3, 5, 4, 4, 3, 4, 5, 3, 4],
-    strokeIndex: [5, 3, 6, 1, 7, 4, 2, 8, 9],
-    strokeIndexDisp: [10, 6, 12, 2, 14, 8, 4, 16, 18],
-  },
-  {
-    id: 'lake-back',
-    name: 'Lake Back',
-    pars: [4, 4, 4, 4, 3, 5, 4, 5, 3],
-    strokeIndex: [5, 8, 9, 4, 1, 6, 3, 2, 7],
-    strokeIndexDisp: [9, 15, 17, 7, 1, 11, 5, 3, 13],
-  },
-  {
-    id: 'river-front',
-    name: 'River Front',
-    pars: [4, 4, 5, 4, 3, 4, 3, 4, 4],
-    strokeIndex: [2, 3, 1, 4, 6, 8, 9, 5, 7],
-    strokeIndexDisp: [4, 6, 2, 8, 12, 16, 18, 10, 14],
-  },
-  {
-    id: 'river-back',
-    name: 'River Back',
-    pars: [5, 4, 4, 4, 4, 3, 4, 3, 5],
-    strokeIndex: [2, 3, 4, 7, 8, 9, 5, 1, 6],
-    strokeIndexDisp: [3, 5, 7, 13, 15, 17, 9, 1, 11],
-  },
-];
+function slugifyCourseId(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+function deriveStrokeIndexFromDisplay(strokeIndexDisp: number[]): number[] {
+  const ranked = strokeIndexDisp
+    .map((val, idx) => ({ val, idx }))
+    .sort((a, b) => (a.val !== b.val ? a.val - b.val : a.idx - b.idx));
+  const result = new Array<number>(strokeIndexDisp.length);
+  ranked.forEach((entry, rankIdx) => {
+    result[entry.idx] = rankIdx + 1;
+  });
+  return result;
+}
+
+/**
+ * Parses Courses CSV rows in matrix format:
+ * Course, Type, 1, 2, 3, 4, 5, 6, 7, 8, 9
+ * Supports 2 rows per course (`Par` and `SI Disp`, computing 1-9 `strokeIndex` automatically)
+ * as well as an optional explicit `SI` row.
+ */
+export function parseCoursesCsv(csvText: string): Course[] {
+  const lines = csvText
+    .replace(/^\uFEFF/, '')
+    .split(/\r\n|\r|\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const firstCols = splitCsvLine(lines[0]).map((c) =>
+    c.trim().toLowerCase().replace(/\s+/g, ' ')
+  );
+  const firstTypeCandidate = firstCols[1] ?? '';
+  const looksLikeDataRow =
+    firstTypeCandidate === 'par' ||
+    firstTypeCandidate === 'pars' ||
+    firstTypeCandidate === 'si' ||
+    firstTypeCandidate === 'si disp' ||
+    firstTypeCandidate === 'si display' ||
+    firstTypeCandidate === 'stroke index' ||
+    firstTypeCandidate === 'stroke index disp';
+
+  const hasHeader = !looksLikeDataRow;
+  let courseCol = 0;
+  let typeCol = 1;
+  let holeCols: number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+  if (hasHeader) {
+    const foundCourse = firstCols.findIndex(
+      (c) => c === 'course' || c === 'course name' || c === 'name'
+    );
+    if (foundCourse !== -1) courseCol = foundCourse;
+
+    const foundType = firstCols.findIndex(
+      (c) => c === 'type' || c === 'row' || c === 'row type' || c === 'metric'
+    );
+    if (foundType !== -1) typeCol = foundType;
+
+    const matchedHoleCols: number[] = [];
+    for (let hole = 1; hole <= 9; hole++) {
+      const idx = firstCols.findIndex((c) => {
+        const m = c.match(/^(?:hole\s*|h\s*)?([1-9])$/i);
+        return m !== null && Number.parseInt(m[1], 10) === hole;
+      });
+      if (idx !== -1) {
+        matchedHoleCols.push(idx);
+      }
+    }
+    if (matchedHoleCols.length === 9) {
+      holeCols = matchedHoleCols;
+    }
+  }
+
+  interface CourseBuilder {
+    name: string;
+    pars?: number[];
+    strokeIndex?: number[];
+    strokeIndexDisp?: number[];
+  }
+
+  const byCourse = new Map<string, CourseBuilder>();
+  const startIndex = hasHeader ? 1 : 0;
+
+  for (let i = startIndex; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i]);
+    const name = (cols[courseCol] ?? '').trim();
+    const rawType = (cols[typeCol] ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!name || !rawType) continue;
+
+    const values: number[] = [];
+    let valid = true;
+    for (const colIdx of holeCols) {
+      const parsed = parseNumericCell(cols[colIdx] ?? '');
+      if (parsed === null || parsed <= 0) {
+        valid = false;
+        break;
+      }
+      values.push(parsed);
+    }
+    if (!valid || values.length !== 9) continue;
+
+    const key = name.toLowerCase().replace(/\s+/g, ' ');
+    const builder = byCourse.get(key) ?? { name };
+
+    if (rawType === 'par' || rawType === 'pars') {
+      builder.pars = values;
+    } else if (
+      rawType === 'si disp' ||
+      rawType === 'si display' ||
+      rawType === 'stroke index disp' ||
+      rawType === 'stroke index display' ||
+      rawType === 'strokeindexdisp' ||
+      rawType === 'disp' ||
+      rawType === 'display'
+    ) {
+      builder.strokeIndexDisp = values;
+    } else if (
+      rawType === 'si' ||
+      rawType === 'stroke index' ||
+      rawType === 'strokeindex' ||
+      rawType === 'hcp' ||
+      rawType === 'handicap'
+    ) {
+      builder.strokeIndex = values;
+    } else {
+      continue;
+    }
+
+    byCourse.set(key, builder);
+  }
+
+  const courses: Course[] = [];
+  for (const builder of byCourse.values()) {
+    if (!builder.pars) continue;
+    const strokeIndexDisp =
+      builder.strokeIndexDisp ?? (builder.strokeIndex ? [...builder.strokeIndex] : undefined);
+    const strokeIndex =
+      builder.strokeIndex ??
+      (builder.strokeIndexDisp ? deriveStrokeIndexFromDisplay(builder.strokeIndexDisp) : undefined);
+
+    if (!strokeIndex || !strokeIndexDisp) continue;
+    const id = slugifyCourseId(builder.name);
+    if (!id) continue;
+
+    courses.push({
+      id,
+      name: builder.name,
+      pars: builder.pars,
+      strokeIndex,
+      strokeIndexDisp,
+    });
+  }
+
+  return courses;
+}
 
 function splitCsvLine(line: string): string[] {
   const result: string[] = [];
@@ -330,8 +461,17 @@ function normalizeAttendanceStatus(
   return null;
 }
 
+function parseAbsenceWeekHeader(header: string): number | null {
+  const match = header.trim().match(/^(?:week|wk|w)\s*(\d+)$/i);
+  if (!match) return null;
+  const weekNum = Number.parseInt(match[1], 10);
+  return Number.isInteger(weekNum) && weekNum > 0 ? weekNum : null;
+}
+
 /**
- * parse Absences CSV rows: Name, Status (blank counts as 'present').
+ * Parses Absences CSV rows. Supports both:
+ * - Multi-week matrix format: Name, Week 1, Week 2, ..., Week N
+ * - Legacy 2-column format: Name, Status (blank counts as 'present')
  */
 export function parsePlayerStatusCsv(
   csvText: string,
@@ -344,7 +484,47 @@ export function parsePlayerStatusCsv(
     .filter(Boolean);
   if (lines.length === 0) return [];
 
+  const firstCols = splitCsvLine(lines[0]);
+  const firstColsLower = firstCols.map((c) => c.trim().toLowerCase().replace(/\s+/g, ' '));
+  const foundNameCol = firstColsLower.findIndex(
+    (c) => c === 'name' || c === 'player' || c === 'player name' || c.includes('player')
+  );
+  const nameCol = foundNameCol !== -1 ? foundNameCol : 0;
+
+  const weekCols: Array<{ colIndex: number; week: number }> = [];
+  for (let c = 0; c < firstCols.length; c++) {
+    if (c === nameCol) continue;
+    const weekNum = parseAbsenceWeekHeader(firstCols[c] ?? '');
+    if (weekNum !== null) {
+      weekCols.push({ colIndex: c, week: weekNum });
+    }
+  }
+
   const latestByKey = new Map<string, PlayerStatusRecord>();
+
+  if (weekCols.length > 0) {
+    for (let index = 1; index < lines.length; index++) {
+      const cols = splitCsvLine(lines[index]);
+      const playerName = (cols[nameCol] ?? '').trim();
+      if (!playerName) continue;
+
+      const lowerName = playerName.toLowerCase();
+      for (const { colIndex, week } of weekCols) {
+        const status = normalizeAttendanceStatus(cols[colIndex] ?? '', true);
+        if (!status) continue;
+
+        latestByKey.set(`${week}::${lowerName}`, {
+          week,
+          playerName,
+          role: 'player',
+          teamName: '',
+          status,
+        });
+      }
+    }
+
+    return Array.from(latestByKey.values());
+  }
 
   lines.forEach((line, index) => {
     const cols = splitCsvLine(line);
@@ -682,6 +862,7 @@ export interface LoadedLeagueData {
   week: number | null;
   playerStatuses: PlayerStatusRecord[];
   schedule: WeekSchedule[];
+  courses: Course[];
   standings: TeamStanding[];
   handicaps: PlayerHandicapEntry[];
   pointsSource: 'live' | 'unavailable';
@@ -713,6 +894,7 @@ export interface ParsedConfigEntries {
   subs?: ConfigSheetEntry;
   absences?: ConfigSheetEntry;
   schedule?: ConfigSheetEntry;
+  courses?: ConfigSheetEntry;
   points?: ConfigSheetEntry;
   handicaps?: ConfigSheetEntry;
   update?: ConfigSheetEntry;
@@ -821,6 +1003,7 @@ export function parseConfigCsvEntries(csvText: string): ParsedConfigEntries {
     else if (rawKey === 'absences' || rawKey === 'absence' || rawKey === 'status') {
       parsed.absences = entry;
     } else if (rawKey === 'schedule') parsed.schedule = entry;
+    else if (rawKey === 'courses' || rawKey === 'course') parsed.courses = entry;
     else if (rawKey === 'points') parsed.points = entry;
     else if (rawKey === 'handicaps') parsed.handicaps = entry;
     else if (rawKey === 'admin') parsed.admin = entry;
@@ -862,6 +1045,7 @@ export function parseConfigCsv(
   const subsUrl = resolveConfigEntryUrl(entries.subs, part1, part2);
   const absencesUrl = resolveConfigEntryUrl(entries.absences, part1, part2);
   const scheduleUrl = resolveConfigEntryUrl(entries.schedule, part1, part2);
+  const coursesUrl = resolveConfigEntryUrl(entries.courses, part1, part2);
   const pointsUrl = resolveConfigEntryUrl(entries.points, part1, part2);
   const handicapsUrl = resolveConfigEntryUrl(entries.handicaps, part1, part2);
   const updateUrl = resolveConfigEntryUrl(entries.update, part1, part2);
@@ -872,6 +1056,7 @@ export function parseConfigCsv(
   if (subsUrl) resolved.subsUrl = subsUrl;
   if (absencesUrl) resolved.absencesUrl = absencesUrl;
   if (scheduleUrl) resolved.scheduleUrl = scheduleUrl;
+  if (coursesUrl) resolved.coursesUrl = coursesUrl;
   if (pointsUrl) resolved.pointsUrl = pointsUrl;
   if (handicapsUrl) resolved.handicapsUrl = handicapsUrl;
   if (updateUrl) resolved.updateUrl = updateUrl;
@@ -906,6 +1091,7 @@ export async function loadSheetEndpoints(
       const subsUrl = resolveConfigEntryUrl(entries.subs, template.part1, template.part2);
       const absencesUrl = resolveConfigEntryUrl(entries.absences, template.part1, template.part2);
       const scheduleUrl = resolveConfigEntryUrl(entries.schedule, template.part1, template.part2);
+      const coursesUrl = resolveConfigEntryUrl(entries.courses, template.part1, template.part2);
       const pointsUrl = resolveConfigEntryUrl(entries.points, template.part1, template.part2);
       const handicapsUrl = resolveConfigEntryUrl(entries.handicaps, template.part1, template.part2);
       const updateUrl = resolveConfigEntryUrl(entries.update, template.part1, template.part2);
@@ -916,6 +1102,7 @@ export async function loadSheetEndpoints(
       if (subsUrl) overrides.subsUrl = subsUrl;
       if (absencesUrl) overrides.absencesUrl = absencesUrl;
       if (scheduleUrl) overrides.scheduleUrl = scheduleUrl;
+      if (coursesUrl) overrides.coursesUrl = coursesUrl;
       if (pointsUrl) overrides.pointsUrl = pointsUrl;
       if (handicapsUrl) overrides.handicapsUrl = handicapsUrl;
       if (updateUrl) overrides.updateUrl = updateUrl;
@@ -1074,6 +1261,28 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     return { roles: [], live: false };
   };
 
+  const fetchCourses = async (): Promise<{
+    courses: Course[];
+    live: boolean;
+  }> => {
+    try {
+      if (endpoints.coursesUrl) {
+        const res = await fetch(withCacheBust(endpoints.coursesUrl), {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const parsed = parseCoursesCsv(await res.text());
+          if (parsed.length > 0) {
+            return { courses: parsed, live: true };
+          }
+        }
+      }
+    } catch {
+      // keep empty
+    }
+    return { courses: [], live: false };
+  };
+
   const [
     rosterRes,
     subsRes,
@@ -1081,6 +1290,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     adminRes,
     statusRes,
     scheduleRes,
+    coursesRes,
     pointsRes,
     handicapsRes,
   ] = await Promise.all([
@@ -1090,6 +1300,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     fetchAdminMeta(),
     fetchPlayerStatusCsv(),
     fetchSchedule(),
+    fetchCourses(),
     fetchPoints(),
     fetchHandicaps(),
   ]);
@@ -1127,6 +1338,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     week: currentWeek,
     playerStatuses,
     schedule: scheduleRes.schedule,
+    courses: coursesRes.courses,
     standings: pointsRes.standings,
     handicaps: handicapsRes.handicaps,
     pointsSource: pointsRes.live ? 'live' : 'unavailable',
@@ -1138,6 +1350,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
       rolesRes.live ||
       weekLive ||
       scheduleRes.live ||
+      coursesRes.live ||
       pointsRes.live ||
       handicapsRes.live
         ? 'live'
