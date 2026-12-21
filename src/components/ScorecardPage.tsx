@@ -26,8 +26,6 @@ interface ScorecardPageProps {
   onClearRequest: () => void;
   onExport: () => void;
   isExporting: boolean;
-  exportStatus: { ok: boolean; message: string } | null;
-  onDismissExportStatus: () => void;
 }
 
 export function ScorecardPage({
@@ -45,8 +43,6 @@ export function ScorecardPage({
   onClearRequest,
   onExport,
   isExporting,
-  exportStatus,
-  onDismissExportStatus,
 }: ScorecardPageProps) {
   if (!course) {
     return (
@@ -69,18 +65,35 @@ export function ScorecardPage({
   const hasEnteredScores = activePlayers.some((p) =>
     scores[p.slotKey].some((v) => v !== null)
   );
-  const canExport = areAllNineHolesCompleted(activePlayers, scores);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
   const teamALabel = teamAInfo ? formatTeamLabel(teamAInfo.name) : 'Team A';
   const teamBLabel = teamBInfo ? formatTeamLabel(teamBInfo.name) : 'Team B';
+  const canSubmit = areAllNineHolesCompleted(activePlayers, scores);
+  const submitDisabledReason = canSubmit
+    ? undefined
+    : 'Enter scores for all 9 holes to submit';
 
   return (
     <div className={shared.page}>
       <div className={shared.headerRow}>
         <h1 className={shared.pageTitle}>Scorecard</h1>
-        <div className={shared.courseMeta}>
-          {week !== null ? `Week ${week} · ` : ''}
-          {course.name} · Par {totalPar}
+        <div className={shared.headerActions}>
+          <div className={shared.courseMeta}>
+            {week !== null ? `Week ${week} · ` : ''}
+            {course.name} · Par {totalPar}
+          </div>
+          {activePlayers.length > 0 && (
+            <button
+              id="card-submit-top-btn"
+              type="button"
+              className={`${shared.exportBtn} ${shared.topSubmitBtn}`}
+              disabled={!canSubmit || isExporting}
+              title={submitDisabledReason}
+              onClick={onExport}
+            >
+              {isExporting ? 'Submitting...' : 'Submit'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -382,41 +395,18 @@ export function ScorecardPage({
               </button>
             )}
           </div>
-
-          {(exportStatus || canExport) && (
-            <div className={shared.footerRight}>
-              {exportStatus && (
-                <div
-                  role={exportStatus.ok ? 'status' : 'alert'}
-                  className={`export-banner ${
-                    exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
-                  } ${shared.inlineExportBanner}`}
-                >
-                  <span>{exportStatus.message}</span>
-                  <button
-                    type="button"
-                    className="export-banner-close"
-                    aria-label="Dismiss export notice"
-                    onClick={onDismissExportStatus}
-                  >
-                    ×
-                  </button>
-                </div>
-              )}
-
-              {canExport && (
-                <button
-                  id="card-export-btn"
-                  type="button"
-                  className={shared.exportBtn}
-                  disabled={isExporting}
-                  onClick={onExport}
-                >
-                  {isExporting ? 'Exporting...' : 'Export'}
-                </button>
-              )}
-            </div>
-          )}
+          <div className={shared.footerRight}>
+            <button
+              id="card-submit-bottom-btn"
+              type="button"
+              className={shared.exportBtn}
+              disabled={!canSubmit || isExporting}
+              title={submitDisabledReason}
+              onClick={onExport}
+            >
+              {isExporting ? 'Submitting...' : 'Submit'}
+            </button>
+          </div>
         </footer>
       )}
     </div>

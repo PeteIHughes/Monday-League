@@ -33,30 +33,14 @@
   color: var(--text-secondary);
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 20px;
-}
-
-.label {
-  font-size: 0.88rem;
-  font-weight: 700;
+.submitterNote {
+  margin: 0 0 20px;
+  font-size: 0.94rem;
   color: var(--text-primary);
-}
-
-.select {
-  width: 100%;
-  min-height: 46px;
-  padding: 0 12px;
+  background-color: var(--blue-50);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 0.96rem;
-  font-weight: 600;
-  cursor: pointer;
+  padding: 10px 12px;
 }
 
 .actions {

@@ -1,25 +1,84 @@
+function findHeaderIndexByCandidates_(headers, candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const idx = headers.indexOf(candidates[i]);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function getRoleNamesByType_(ss, recipientType) {
+  const targetType = String(recipientType || "").trim().toLowerCase();
+  const allowedNames = new Set();
+  if (!targetType) return allowedNames;
+
+  const rolesSheet = getSheetByNames(ss, ["Roles", "Role"]);
+  if (!rolesSheet || rolesSheet.getLastRow() < 2) return allowedNames;
+
+  const values = rolesSheet.getDataRange().getValues();
+  if (values.length < 2) return allowedNames;
+
+  const headers = values[0].map((h) => String(h || "").trim().toLowerCase());
+  const nameColIndex = findHeaderIndexByCandidates_(headers, [
+    "name",
+    "player",
+    "player name",
+    "user",
+  ]);
+  const typeColIndex = findHeaderIndexByCandidates_(headers, ["type", "role"]);
+  if (nameColIndex === -1 || typeColIndex === -1) return allowedNames;
+
+  for (let i = 1; i < values.length; i++) {
+    const rowType = String(values[i][typeColIndex] || "").trim().toLowerCase();
+    if (rowType !== targetType) continue;
+
+    const nameKey = normalizeNameKey_(values[i][nameColIndex]);
+    if (nameKey) {
+      allowedNames.add(nameKey);
+    }
+  }
+
+  return allowedNames;
+}
+
 function getRecipientEmails(ss, tabName, headerName, recipientType) {
-  const emailSheet = ss.getSheetByName(tabName);
+  const emailSheet = getSheetByNames(ss, [tabName]);
   if (!emailSheet) return [];
 
   const values = emailSheet.getDataRange().getValues();
   if (values.length < 2) return [];
 
-  const headers = values[0].map((h) => String(h).trim().toLowerCase());
-  const emailColIndex = headers.indexOf(
-    String(headerName).trim().toLowerCase(),
-  );
+  const headers = values[0].map((h) => String(h || "").trim().toLowerCase());
+  const normalizedTargetHeader = String(headerName || "").trim().toLowerCase();
+  const emailColIndex = findHeaderIndexByCandidates_(headers, [
+    normalizedTargetHeader,
+    "email",
+    "e-mail",
+    "email address",
+    "e-mail address",
+  ]);
   if (emailColIndex === -1) return [];
 
-  const typeColIndex = headers.indexOf("type");
   const targetType = String(recipientType || "").trim().toLowerCase();
-  if (targetType && typeColIndex === -1) return [];
+  let allowedNames = null;
+  let nameColIndex = -1;
+  if (targetType) {
+    allowedNames = getRoleNamesByType_(ss, targetType);
+    if (allowedNames.size === 0) return [];
+
+    nameColIndex = findHeaderIndexByCandidates_(headers, [
+      "name",
+      "player",
+      "player name",
+      "user",
+    ]);
+    if (nameColIndex === -1) return [];
+  }
 
   const emails = [];
   for (let i = 1; i < values.length; i++) {
-    if (targetType) {
-      const rowType = String(values[i][typeColIndex] || "").trim().toLowerCase();
-      if (rowType !== targetType) continue;
+    if (allowedNames) {
+      const rowNameKey = normalizeNameKey_(values[i][nameColIndex]);
+      if (!rowNameKey || !allowedNames.has(rowNameKey)) continue;
     }
 
     const val = String(values[i][emailColIndex] || "").trim();
@@ -32,26 +91,38 @@ function getRecipientEmails(ss, tabName, headerName, recipientType) {
 }
 
 function getTextRecipients(ss, tabName, recipientType) {
-  const emailSheet = ss.getSheetByName(tabName);
+  const emailSheet = getSheetByNames(ss, [tabName]);
   if (!emailSheet) return [];
 
   const values = emailSheet.getDataRange().getValues();
   if (values.length < 2) return [];
 
-  const headers = values[0].map((h) => String(h).trim().toLowerCase());
+  const headers = values[0].map((h) => String(h || "").trim().toLowerCase());
   const numberColIndex = headers.indexOf("text number");
   const carrierColIndex = headers.indexOf("text carrier");
   if (numberColIndex === -1 || carrierColIndex === -1) return [];
 
-  const typeColIndex = headers.indexOf("type");
   const targetType = String(recipientType || "").trim().toLowerCase();
-  if (targetType && typeColIndex === -1) return [];
+  let allowedNames = null;
+  let nameColIndex = -1;
+  if (targetType) {
+    allowedNames = getRoleNamesByType_(ss, targetType);
+    if (allowedNames.size === 0) return [];
+
+    nameColIndex = findHeaderIndexByCandidates_(headers, [
+      "name",
+      "player",
+      "player name",
+      "user",
+    ]);
+    if (nameColIndex === -1) return [];
+  }
 
   const recipients = [];
   for (let i = 1; i < values.length; i++) {
-    if (targetType) {
-      const rowType = String(values[i][typeColIndex] || "").trim().toLowerCase();
-      if (rowType !== targetType) continue;
+    if (allowedNames) {
+      const rowNameKey = normalizeNameKey_(values[i][nameColIndex]);
+      if (!rowNameKey || !allowedNames.has(rowNameKey)) continue;
     }
 
     let digits = String(values[i][numberColIndex] || "").replace(/\D/g, "");

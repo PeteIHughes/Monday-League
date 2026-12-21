@@ -217,7 +217,7 @@ function buildFullWeekHtmlBody(week, weekRows, timestamp) {
 }
 
 function buildWeeklyEmailSubject(week) {
-  return `Monday League - Week ${week} Weekly Update`;
+  return `Monday League - Week ${week} Update`;
 }
 
 function buildWeeklyEmailBody(

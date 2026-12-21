@@ -8,13 +8,21 @@
 }
 
 .inner {
-  max-width: 1080px;
+  max-width: 1180px;
   margin: 0 auto;
   padding: 6px 10px 8px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand {
@@ -24,6 +32,45 @@
   color: var(--text-on-dark);
   white-space: nowrap;
   line-height: 1.2;
+}
+
+.userSwitchBtn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.95);
+  border-radius: var(--radius-sm);
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 58%;
+  flex-shrink: 0;
+}
+
+.userSwitchBtn:hover {
+  background-color: var(--bg-header-hover);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+
+.userName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switchHint {
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 500;
+  white-space: nowrap;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  padding-left: 6px;
 }
 
 .desktopNav {
@@ -126,14 +173,20 @@
 @media (min-width: 768px) {
   .inner {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     padding: 8px 16px;
-    gap: 10px;
+    gap: 8px 12px;
     min-height: 58px;
   }
 
+  .topRow {
+    display: contents;
+  }
+
   .brand {
+    order: 1;
     font-size: 1.05rem;
     flex-shrink: 0;
   }
@@ -143,9 +196,19 @@
   }
 
   .desktopNav {
+    order: 2;
     display: flex;
     align-items: center;
     gap: 3px;
+    min-width: 0;
+  }
+
+  .userSwitchBtn {
+    order: 3;
+    max-width: 150px;
+    min-height: 34px;
+    font-size: 0.76rem;
+    padding: 0 9px;
   }
 
   .navButton {
@@ -161,7 +224,7 @@
 @media (min-width: 880px) {
   .inner {
     padding: 8px 20px;
-    gap: 14px;
+    gap: 10px 14px;
   }
 
   .brand {
@@ -173,25 +236,30 @@
   }
 
   .navButton {
-    font-size: 0.83rem;
-    padding: 0 9px;
+    font-size: 0.82rem;
+    padding: 0 8px;
     min-height: 42px;
+  }
+
+  .userSwitchBtn {
+    max-width: 170px;
   }
 }
 
 @media (min-width: 1020px) {
   .inner {
+    flex-wrap: nowrap;
     padding: 8px 24px;
-    gap: 20px;
+    gap: 18px;
   }
 
   .desktopNav {
-    gap: 6px;
+    gap: 5px;
   }
 
   .navButton {
-    font-size: 0.88rem;
-    padding: 0 11px;
+    font-size: 0.86rem;
+    padding: 0 10px;
   }
 }
 

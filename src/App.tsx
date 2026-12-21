@@ -6,6 +6,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { HandicapsPage } from './components/HandicapsPage';
 import { HoleEntryPage } from './components/HoleEntryPage';
+import { LoginDialog } from './components/LoginDialog';
 import { MatchSetupPage } from './components/MatchSetupPage';
 import { ScorecardPage } from './components/ScorecardPage';
 import { StandingsPage } from './components/StandingsPage';
@@ -43,6 +44,7 @@ import type {
   Team,
   TeamSide,
   TeamStanding,
+  UserRoleEntry,
   WeekSchedule,
 } from './types/league';
 import {
@@ -64,7 +66,10 @@ import {
   buildAbsentNameSet,
   buildExportPayload,
   buildNoShowExportPayload,
-  getSubmitterNames,
+  findRosterTeamNameForPlayer,
+  getLoginNames,
+  isAdminUser,
+  isPageAllowedForRole,
   resolveTeamActivePlayers,
   upsertPlayerStatusRecord,
 } from './utils/scoring';
@@ -84,6 +89,9 @@ const FEEDBACK_AUTO_DISMISS_MS = 4000;
 export default function App() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [subs, setSubs] = useState<Player[]>([]);
+  const [roles, setRoles] = useState<UserRoleEntry[]>([]);
+  const [currentUser, setCurrentUser] = useState<string | null>(null);
+  const [switchUserOpen, setSwitchUserOpen] = useState(false);
   const [week, setWeek] = useState<number | null>(null);
   const [schedule, setSchedule] = useState<WeekSchedule[]>([]);
   const [standings, setStandings] = useState<TeamStanding[]>([]);
@@ -107,12 +115,18 @@ export default function App() {
   const [confirmMode, setConfirmMode] = useState<ConfirmMode>(null);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [exportMode, setExportMode] = useState<ExportMode>('match');
-  const [submittedBy, setSubmittedBy] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
+  const exportBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (exportStatus && state.page !== 'summary' && exportBannerRef.current) {
+      exportBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [exportStatus, state.page]);
 
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
   const [adminAuthOpen, setAdminAuthOpen] = useState(false);
@@ -132,6 +146,7 @@ export default function App() {
   const [adminFeedback, setAdminFeedback] = useState<AdminFeedback | null>(null);
 
   const refreshSeqRef = useRef(0);
+  const currentUserRef = useRef<string | null>(null);
   const playerStatusesRef = useRef<PlayerStatusRecord[]>([]);
   const recentSavesRef = useRef<
     Map<string, { record: PlayerStatusRecord; expiresAt: number }>
@@ -258,12 +273,24 @@ export default function App() {
 
         setTeams(nextTeams);
         setSubs(nextSubs);
+        setRoles(loaded.roles);
         setSchedule(nextSchedule);
         setStandings(loaded.standings);
         setHandicaps(loaded.handicaps);
         setPointsSource(loaded.pointsSource);
         setHandicapsSource(loaded.handicapsSource);
         setWeek((prev) => (effectiveWeek !== null ? effectiveWeek : prev));
+
+        if (currentUserRef.current && !isAdminUser(currentUserRef.current, loaded.roles)) {
+          setIsAdminUnlocked(false);
+          setAdminAuthOpen(false);
+          setAdminFeedback(null);
+          setAdminWeekScores([]);
+          setAdminWeekTeamPoints([]);
+          setState((prev) =>
+            isPageAllowedForRole(prev.page, false) ? prev : { ...prev, page: 'match' }
+          );
+        }
 
         let nextStatuses: PlayerStatusRecord[];
         if (loaded.statusSource === 'live') {
@@ -459,9 +486,14 @@ export default function App() {
     [teamAPlayers, teamBPlayers]
   );
 
-  const submitterNames = useMemo(
-    () => getSubmitterNames(teams, subs),
-    [teams, subs]
+  const loginNames = useMemo(
+    () => getLoginNames(teams, subs, roles),
+    [teams, subs, roles]
+  );
+
+  const isCurrentUserAdmin = useMemo(
+    () => isAdminUser(currentUser, roles),
+    [currentUser, roles]
   );
 
   const allPlayersNoShow = useMemo(
@@ -592,7 +624,72 @@ export default function App() {
     }
   };
 
+  const handleLoginSubmit = (userName: string) => {
+    currentUserRef.current = userName;
+    setCurrentUser(userName);
+    setSwitchUserOpen(false);
+
+    const nextIsAdmin = isAdminUser(userName, roles);
+    if (!nextIsAdmin) {
+      setIsAdminUnlocked(false);
+      setAdminAuthOpen(false);
+      setAdminAuthError(null);
+      setAdminFeedback(null);
+      setAdminWeekScores([]);
+      setAdminWeekTeamPoints([]);
+    }
+
+    const playerTeamName = findRosterTeamNameForPlayer(userName, teams);
+    const targetTeamName = playerTeamName ?? '';
+    const shouldUpdateTeams =
+      state.teamA.teamName !== targetTeamName ||
+      (targetTeamName === '' && state.teamB.teamName !== '');
+
+    const nextTeamA = shouldUpdateTeams
+      ? targetTeamName
+        ? buildInitialTeamSetup(targetTeamName)
+        : createDefaultTeamSetup('')
+      : null;
+    const scheduledOpponentName =
+      shouldUpdateTeams && targetTeamName
+        ? findScheduledOpponentTeamName(schedule, week, targetTeamName, teams)
+        : null;
+    const nextTeamB = shouldUpdateTeams
+      ? scheduledOpponentName
+        ? buildInitialTeamSetup(scheduledOpponentName)
+        : createDefaultTeamSetup('')
+      : null;
+
+    setState((prev) => {
+      const nextPage = !isPageAllowedForRole(prev.page, nextIsAdmin)
+        ? 'match'
+        : prev.page;
+      if (shouldUpdateTeams && nextTeamA && nextTeamB) {
+        return {
+          ...prev,
+          page: nextPage,
+          teamA: nextTeamA,
+          teamB: nextTeamB,
+          scores: {
+            ...prev.scores,
+            A0: createEmptyHoleScores(),
+            A1: createEmptyHoleScores(),
+            B0: createEmptyHoleScores(),
+            B1: createEmptyHoleScores(),
+          },
+        };
+      }
+      if (nextPage !== prev.page) {
+        return { ...prev, page: nextPage };
+      }
+      return prev;
+    });
+  };
+
   const handleNavigate = (page: PageId) => {
+    if (!isPageAllowedForRole(page, isCurrentUserAdmin)) {
+      return;
+    }
     setExportStatus(null);
     if (page !== 'absence') {
       setStatusSaveFeedback(null);
@@ -1204,23 +1301,22 @@ export default function App() {
   };
 
   const handleOpenExportDialog = () => {
-    if (!selectedCourse) return;
+    if (!selectedCourse || !currentUser) return;
     setExportStatus(null);
     setExportMode('match');
-    setSubmittedBy('');
     setExportDialogOpen(true);
   };
 
   const handleOpenNoShowExportDialog = () => {
-    if (!allPlayersNoShow || !teamAInfo || !teamBInfo) return;
+    if (!allPlayersNoShow || !teamAInfo || !teamBInfo || !currentUser) return;
     setExportStatus(null);
     setExportMode('noshow');
-    setSubmittedBy('');
     setExportDialogOpen(true);
   };
 
   const handleConfirmExport = async () => {
-    if (!submittedBy) return;
+    const activeSubmitter = (currentUser ?? '').trim();
+    if (!activeSubmitter) return;
     if (exportMode === 'noshow') {
       if (!teamAInfo || !teamBInfo) return;
     } else if (!selectedCourse) {
@@ -1237,7 +1333,7 @@ export default function App() {
               selectedCourse,
               teamAInfo,
               teamBInfo,
-              submittedBy
+              activeSubmitter
             )
           : buildExportPayload(
               week,
@@ -1245,7 +1341,7 @@ export default function App() {
               teamAPlayers,
               teamBPlayers,
               state.scores,
-              submittedBy,
+              activeSubmitter,
               teamAInfo?.name,
               teamBInfo?.name
             );
@@ -1262,11 +1358,18 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TopNav activePage={state.page} onNavigate={handleNavigate} />
+      <TopNav
+        activePage={state.page}
+        isAdmin={isCurrentUserAdmin}
+        currentUser={currentUser}
+        onNavigate={handleNavigate}
+        onSwitchUser={() => setSwitchUserOpen(true)}
+      />
 
       <main className="app-main">
-        {exportStatus && state.page !== 'hole' && state.page !== 'card' && (
+        {exportStatus && state.page !== 'summary' && (
           <div
+            ref={exportBannerRef}
             role={exportStatus.ok ? 'status' : 'alert'}
             className={`export-banner ${
               exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
@@ -1325,8 +1428,6 @@ export default function App() {
             onClearRequest={() => setConfirmMode('scores')}
             onExport={handleOpenExportDialog}
             isExporting={isExporting}
-            exportStatus={exportStatus}
-            onDismissExportStatus={() => setExportStatus(null)}
           />
         )}
 
@@ -1349,8 +1450,6 @@ export default function App() {
             onGoScorecard={() => handleNavigate('card')}
             onExport={handleOpenExportDialog}
             isExporting={isExporting}
-            exportStatus={exportStatus}
-            onDismissExportStatus={() => setExportStatus(null)}
           />
         )}
 
@@ -1364,6 +1463,13 @@ export default function App() {
             teamBPlayers={teamBPlayers}
             scores={state.scores}
             onGoSetup={() => handleNavigate('match')}
+            onExport={
+              allPlayersNoShow ? handleOpenNoShowExportDialog : handleOpenExportDialog
+            }
+            isExporting={isExporting}
+            allPlayersNoShow={allPlayersNoShow}
+            exportStatus={exportStatus}
+            onDismissExportStatus={() => setExportStatus(null)}
           />
         )}
 
@@ -1402,7 +1508,7 @@ export default function App() {
           />
         )}
 
-        {state.page === 'admin' && isAdminUnlocked && (
+        {isCurrentUserAdmin && state.page === 'admin' && isAdminUnlocked && (
           <AdminPage
             week={week}
             isLoading={isWeekLoading}
@@ -1436,6 +1542,20 @@ export default function App() {
           />
         )}
       </main>
+
+      <LoginDialog
+        open={!currentUser || switchUserOpen}
+        loginNames={loginNames}
+        initialUser={currentUser ?? ''}
+        isLoading={isWeekLoading}
+        canCancel={Boolean(currentUser)}
+        onSubmit={handleLoginSubmit}
+        onCancel={() => {
+          if (currentUser) {
+            setSwitchUserOpen(false);
+          }
+        }}
+      />
 
       <AdminPasswordDialog
         open={adminAuthOpen}
@@ -1485,10 +1605,8 @@ export default function App() {
             ? 'All Players No-Show'
             : (selectedCourse?.name ?? '')
         }
-        submitterNames={submitterNames}
-        submittedBy={submittedBy}
+        submittedBy={currentUser ?? ''}
         isExporting={isExporting}
-        onChangeSubmittedBy={setSubmittedBy}
         onConfirm={handleConfirmExport}
         onCancel={() => {
           if (!isExporting) setExportDialogOpen(false);

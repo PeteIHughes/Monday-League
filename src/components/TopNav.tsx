@@ -4,7 +4,10 @@ import styles from './TopNav.module.css';
 
 interface TopNavProps {
   activePage: PageId;
+  isAdmin: boolean;
+  currentUser: string | null;
   onNavigate: (page: PageId) => void;
+  onSwitchUser: () => void;
 }
 
 interface NavItem {
@@ -28,14 +31,27 @@ const NAV_ITEMS: NavItem[] = [
 const MOBILE_PRIMARY_ITEMS = NAV_ITEMS.filter((item) => item.mobilePrimary);
 const MOBILE_OVERFLOW_ITEMS = NAV_ITEMS.filter((item) => !item.mobilePrimary);
 
-export function TopNav({ activePage, onNavigate }: TopNavProps) {
+export function TopNav({
+  activePage,
+  isAdmin,
+  currentUser,
+  onNavigate,
+  onSwitchUser,
+}: TopNavProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreWrapperRef = useRef<HTMLDivElement | null>(null);
 
-  const isOverflowActive = MOBILE_OVERFLOW_ITEMS.some(
+  const visibleDesktopItems = isAdmin
+    ? NAV_ITEMS
+    : NAV_ITEMS.filter((item) => item.id !== 'admin');
+  const visibleOverflowItems = isAdmin
+    ? MOBILE_OVERFLOW_ITEMS
+    : MOBILE_OVERFLOW_ITEMS.filter((item) => item.id !== 'admin');
+
+  const isOverflowActive = visibleOverflowItems.some(
     (item) => item.id === activePage
   );
-  const activeOverflowItem = MOBILE_OVERFLOW_ITEMS.find(
+  const activeOverflowItem = visibleOverflowItems.find(
     (item) => item.id === activePage
   );
 
@@ -75,11 +91,29 @@ export function TopNav({ activePage, onNavigate }: TopNavProps) {
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
-        <span className={styles.brand}>Monday League</span>
+        <div className={styles.topRow}>
+          <span className={styles.brand}>Monday League</span>
+          {currentUser && (
+            <button
+              id="switch-user-btn"
+              type="button"
+              className={styles.userSwitchBtn}
+              aria-label={`Signed in as ${currentUser}. Switch user`}
+              title={`Signed in as ${currentUser} (click to switch)`}
+              onClick={() => {
+                setMoreOpen(false);
+                onSwitchUser();
+              }}
+            >
+              <span className={styles.userName}>{currentUser}</span>
+              <span className={styles.switchHint}>Switch</span>
+            </button>
+          )}
+        </div>
 
         {/* Desktop / Tablet: single-row horizontal navigation */}
         <nav className={styles.desktopNav} aria-label="Primary navigation">
-          {NAV_ITEMS.map((item) => {
+          {visibleDesktopItems.map((item) => {
             const isActive = item.id === activePage;
             return (
               <button
@@ -96,7 +130,7 @@ export function TopNav({ activePage, onNavigate }: TopNavProps) {
           })}
         </nav>
 
-        {/* Mobile (<720px): Priority+ 5-slot bar (4 core scoring tabs + More menu) */}
+        {/* Mobile (<768px): 4 core scoring tabs + More menu */}
         <nav className={styles.mobileNav} aria-label="Mobile navigation">
           {MOBILE_PRIMARY_ITEMS.map((item) => {
             const isActive = item.id === activePage;
@@ -142,7 +176,7 @@ export function TopNav({ activePage, onNavigate }: TopNavProps) {
                 role="menu"
                 aria-label="Additional pages"
               >
-                {MOBILE_OVERFLOW_ITEMS.map((item) => {
+                {visibleOverflowItems.map((item) => {
                   const isActive = item.id === activePage;
                   return (
                     <button

@@ -8,6 +8,11 @@ export type PageId =
   | 'absence'
   | 'admin';
 
+export interface UserRoleEntry {
+  name: string;
+  type: string;
+}
+
 export type SlotKey = 'A0' | 'A1' | 'B0' | 'B1';
 
 export type TeamSide = 'A' | 'B';

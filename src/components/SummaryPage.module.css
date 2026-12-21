@@ -12,6 +12,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.topSubmitBtn {
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 0.9rem;
+}
+
 .scoreboardCard {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);

@@ -88,7 +88,7 @@ export function MatchSetupPage({
         }`}
         aria-labelledby={`team-${side}-heading`}
       >
-        <div className={styles.teamHeaderRow}>
+        <div className={`${styles.teamHeaderRow} ${styles.mobileHidden}`}>
           <span
             id={`team-${side}-heading`}
             className={`${styles.teamTag} ${
@@ -108,7 +108,7 @@ export function MatchSetupPage({
               value={setup.teamName}
               onChange={(e) => onTeamChange('A', e.target.value)}
             >
-              <option value="">--Select Team--</option>
+              <option value="">--Team A--</option>
               {teams.map((t) => (
                 <option key={t.name} value={t.name}>
                   {formatTeamLabel(t.name)} ({t.players.map((p) => p.name).join(' & ')})
@@ -119,13 +119,13 @@ export function MatchSetupPage({
             <div
               id="team-B-display"
               className={`${styles.teamDisplay} ${!team ? styles.teamDisplayMuted : ''}`}
-              aria-labelledby="team-B-heading"
+              aria-label="Team B"
             >
               {team
                 ? `${formatTeamLabel(team.name)} (${team.players.map((p) => p.name).join(' & ')})`
                 : teamA.teamName
                   ? 'No scheduled opponent'
-                  : 'Scheduled opponent'}
+                  : '--Team B--'}
             </div>
           )}
         </div>
@@ -245,12 +245,41 @@ export function MatchSetupPage({
     <div className={shared.page}>
       <div className={shared.headerRow}>
         <h1 className={shared.pageTitle}>Match Setup</h1>
+        {hasAnyTeamSelected && (
+          <div className={styles.topActions}>
+            {areTeamsSelected && (
+              <button
+                type="button"
+                className={`${shared.primaryBtn} ${styles.topBtn}`}
+                onClick={handleEnterClick}
+              >
+                Enter Scores
+              </button>
+            )}
+            <button
+              type="button"
+              className={`${shared.secondaryBtn} ${styles.topBtn}`}
+              onClick={onClearRequest}
+            >
+              Clear
+            </button>
+          </div>
+        )}
       </div>
+
+      {setupError && (
+        <p className={styles.validationNote} role="alert">
+          {setupError}
+        </p>
+      )}
 
       <section className={styles.card} aria-label="Week and Course Selection">
         <div className={styles.controlsGrid}>
           <div className={styles.field}>
-            <span id="week-display-label" className={styles.label}>
+            <span
+              id="week-display-label"
+              className={`${styles.label} ${styles.mobileHidden}`}
+            >
               Week
             </span>
             <div
@@ -258,7 +287,7 @@ export function MatchSetupPage({
               className={`${styles.weekDisplay} ${
                 isWeekLoading || week === null ? styles.weekDisplayMuted : ''
               }`}
-              aria-labelledby="week-display-label"
+              aria-label="Week"
             >
               <span>
                 {isWeekLoading
@@ -301,12 +330,6 @@ export function MatchSetupPage({
         {renderTeamPanel('A', teamA)}
         {renderTeamPanel('B', teamB)}
       </div>
-
-      {setupError && (
-        <p className={styles.validationNote} role="alert">
-          {setupError}
-        </p>
-      )}
 
       {(hasAnyTeamSelected || showNoShowExport) && (
         <div className={shared.footerActions}>

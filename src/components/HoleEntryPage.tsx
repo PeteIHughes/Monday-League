@@ -26,8 +26,6 @@ interface HoleEntryPageProps {
   onGoScorecard: () => void;
   onExport: () => void;
   isExporting: boolean;
-  exportStatus: { ok: boolean; message: string } | null;
-  onDismissExportStatus: () => void;
 }
 
 function getTeamSlotScores(
@@ -57,8 +55,6 @@ export function HoleEntryPage({
   onGoScorecard,
   onExport,
   isExporting,
-  exportStatus,
-  onDismissExportStatus,
 }: HoleEntryPageProps) {
   if (!course) {
     return (
@@ -86,12 +82,15 @@ export function HoleEntryPage({
     (p) => scores[p.slotKey][activeHole] !== null
   );
   const lowestMatchHcp = getLowestMatchHandicap(teamAPlayers, teamBPlayers);
-  const canExport = areAllNineHolesCompleted(activePlayers, scores);
   const summary = computeMatchSummary(course, teamAPlayers, teamBPlayers, scores);
   const currentHolePoints = summary.holes[activeHole];
 
   const teamALabel = teamAInfo ? formatTeamLabel(teamAInfo.name) : 'Team A';
   const teamBLabel = teamBInfo ? formatTeamLabel(teamBInfo.name) : 'Team B';
+  const canSubmit = areAllNineHolesCompleted(activePlayers, scores);
+  const submitDisabledReason = canSubmit
+    ? undefined
+    : 'Enter scores for all 9 holes to submit';
 
   const isHoleScoredForAll = (holeIdx: number): boolean => {
     if (activePlayers.length === 0) return false;
@@ -112,9 +111,23 @@ export function HoleEntryPage({
     <div className={shared.page}>
       <div className={shared.headerRow}>
         <h1 className={shared.pageTitle}>Hole Entry</h1>
-        <div className={shared.courseMeta}>
-          {week !== null ? `Week ${week} · ` : ''}
-          {course.name} · Par {totalPar}
+        <div className={shared.headerActions}>
+          <div className={shared.courseMeta}>
+            {week !== null ? `Week ${week} · ` : ''}
+            {course.name} · Par {totalPar}
+          </div>
+          {activePlayers.length > 0 && (
+            <button
+              id="hole-submit-top-btn"
+              type="button"
+              className={`${shared.exportBtn} ${shared.topSubmitBtn}`}
+              disabled={!canSubmit || isExporting}
+              title={submitDisabledReason}
+              onClick={onExport}
+            >
+              {isExporting ? 'Submitting...' : 'Submit'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -429,41 +442,18 @@ export function HoleEntryPage({
               </button>
             )}
           </div>
-
-          {(exportStatus || canExport) && (
-            <div className={shared.footerRight}>
-              {exportStatus && (
-                <div
-                  role={exportStatus.ok ? 'status' : 'alert'}
-                  className={`export-banner ${
-                    exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
-                  } ${shared.inlineExportBanner}`}
-                >
-                  <span>{exportStatus.message}</span>
-                  <button
-                    type="button"
-                    className="export-banner-close"
-                    aria-label="Dismiss export notice"
-                    onClick={onDismissExportStatus}
-                  >
-                    ×
-                  </button>
-                </div>
-              )}
-
-              {canExport && (
-                <button
-                  id="hole-export-btn"
-                  type="button"
-                  className={shared.exportBtn}
-                  disabled={isExporting}
-                  onClick={onExport}
-                >
-                  {isExporting ? 'Exporting...' : 'Export'}
-                </button>
-              )}
-            </div>
-          )}
+          <div className={shared.footerRight}>
+            <button
+              id="hole-submit-bottom-btn"
+              type="button"
+              className={shared.exportBtn}
+              disabled={!canSubmit || isExporting}
+              title={submitDisabledReason}
+              onClick={onExport}
+            >
+              {isExporting ? 'Submitting...' : 'Submit'}
+            </button>
+          </div>
         </footer>
       )}
     </div>

@@ -20,6 +20,7 @@ import {
   parseHandicapsCsv,
   parsePlayerStatusCsv,
   parsePointsCsv,
+  parseRolesCsv,
   parseRosterCsv,
   parseScheduleCsv,
   parseSubsCsv,
@@ -65,12 +66,16 @@ import {
   computeHolePlayerMetrics,
   computeMatchSummary,
   computePlayerTotals,
+  findRosterTeamNameForPlayer,
   formatRelativeToPar,
   getAdjustedScore,
   getGhostScratchScore,
   getLowestMatchHandicap,
   getRelativeHandicap,
+  getLoginNames,
   getSubmitterNames,
+  isAdminUser,
+  isPageAllowedForRole,
   resolveTeamActivePlayers,
   upsertPlayerStatusRecord,
 } from './scoring';
@@ -1913,6 +1918,97 @@ test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and sta
     assert.equal(loaded.handicaps.length, 3);
     assert.equal(loaded.teams[0]?.players[0]?.handicap, 5);
     assert.equal(loaded.subs[0]?.name, 'Yvonne');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetActiveEndpoints();
+  }
+});
+
+test('parseConfigCsv accepts both Role and Roles keys and parseRolesCsv/isAdminUser enforce role checks', async () => {
+  const expectedBase =
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub';
+
+  const cfgSingular = parseConfigCsv('Key,URL/Gid\nRole,123456\n');
+  assert.equal(cfgSingular.rolesUrl, `${expectedBase}?gid=123456&single=true&output=csv`);
+
+  const cfgPlural = parseConfigCsv('Key,URL/Gid\nRoles,654321\n');
+  assert.equal(cfgPlural.rolesUrl, `${expectedBase}?gid=654321&single=true&output=csv`);
+
+  const rolesCsv = [
+    '\uFEFFName,Type',
+    'Alice A,Admin',
+    'Bob B,Player',
+    'Carol C,Sub',
+    'Extra Admin,admin',
+    ',Player',
+  ].join('\r\n');
+  const parsedRoles = parseRolesCsv(rolesCsv);
+  assert.equal(parsedRoles.length, 4);
+  assert.equal(isAdminUser('Alice A', parsedRoles), true);
+  assert.equal(isAdminUser('  alice a  ', parsedRoles), true);
+  assert.equal(isAdminUser('Extra Admin', parsedRoles), true);
+  assert.equal(isAdminUser('Bob B', parsedRoles), false);
+  assert.equal(isAdminUser('Carol C', parsedRoles), false);
+  assert.equal(isAdminUser('Unlisted Player', parsedRoles), false);
+  assert.equal(isAdminUser(null, parsedRoles), false);
+
+  // Reversed header order support
+  const reversedRoles = parseRolesCsv('Type,Name\nAdmin,Dan D\nPlayer,Eve E\n');
+  assert.equal(isAdminUser('Dan D', reversedRoles), true);
+  assert.equal(isAdminUser('Eve E', reversedRoles), false);
+
+  // Page access gating: non-admins can access every page EXCEPT admin
+  assert.equal(isPageAllowedForRole('match', false), true);
+  assert.equal(isPageAllowedForRole('card', false), true);
+  assert.equal(isPageAllowedForRole('hole', false), true);
+  assert.equal(isPageAllowedForRole('summary', false), true);
+  assert.equal(isPageAllowedForRole('standings', false), true);
+  assert.equal(isPageAllowedForRole('handicaps', false), true);
+  assert.equal(isPageAllowedForRole('absence', false), true);
+  assert.equal(isPageAllowedForRole('admin', false), false);
+  assert.equal(isPageAllowedForRole('admin', true), true);
+
+  // getLoginNames combines Roster, Subs, and Roles without case-insensitive duplicates
+  const loginNames = getLoginNames(
+    [{ name: '1', players: [{ name: 'Pete H', handicap: 5 }] }],
+    [{ name: 'Yvonne', handicap: 7 }],
+    [
+      { name: 'pete h', type: 'Admin' },
+      { name: 'League Director', type: 'Admin' },
+    ]
+  );
+  assert.deepEqual(loginNames, ['League Director', 'Pete H', 'Yvonne']);
+
+  // findRosterTeamNameForPlayer matches roster players case-insensitively and returns null for subs/non-roster
+  assert.equal(findRosterTeamNameForPlayer('Pete H', TEST_TEAMS), '1');
+  assert.equal(findRosterTeamNameForPlayer('  mark t ', TEST_TEAMS), '1');
+  assert.equal(findRosterTeamNameForPlayer('Tony F', TEST_TEAMS), '4');
+  assert.equal(findRosterTeamNameForPlayer('Yvonne', TEST_TEAMS), null);
+  assert.equal(findRosterTeamNameForPlayer('League Director', TEST_TEAMS), null);
+  assert.equal(findRosterTeamNameForPlayer(null, TEST_TEAMS), null);
+
+  // Verify loadLeagueData fetches Roles CSV in parallel
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const u = String(url);
+    if (u.startsWith(CONFIG_CSV_URL)) {
+      return new Response('Key,URL/Gid\nRole,123456\nRoster,214943482\n', { status: 200 });
+    }
+    if (u.startsWith(`${expectedBase}?gid=123456&single=true&output=csv`)) {
+      return new Response(rolesCsv, { status: 200 });
+    }
+    if (u.startsWith(`${expectedBase}?gid=214943482&single=true&output=csv`)) {
+      return new Response('Team,Name,Handicap\n1,Bob B,6', { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    resetActiveEndpoints();
+    const loaded = await loadLeagueData();
+    assert.equal(loaded.roles.length, 4);
+    assert.equal(isAdminUser('Alice A', loaded.roles), true);
+    assert.equal(isAdminUser('Bob B', loaded.roles), false);
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();

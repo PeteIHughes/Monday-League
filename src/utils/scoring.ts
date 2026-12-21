@@ -7,6 +7,7 @@ import type {
   HolePlayerMetrics,
   HoleScoresArray,
   MatchSummaryResult,
+  PageId,
   ParRelationTone,
   Player,
   PlayerRoundTotals,
@@ -16,6 +17,7 @@ import type {
   Team,
   TeamSetup,
   TeamSide,
+  UserRoleEntry,
 } from '../types/league';
 import { MAX_HOLE_SCORE, MIN_HOLE_SCORE } from './uiHelpers';
 
@@ -455,6 +457,67 @@ export function getSubmitterNames(teams: Team[], subs: Player[]): string[] {
   }
 
   return Array.from(nameSet).sort((a, b) => a.localeCompare(b));
+}
+
+export function isPageAllowedForRole(page: PageId, isAdmin: boolean): boolean {
+  return page !== 'admin' || isAdmin;
+}
+
+export function getLoginNames(
+  teams: Team[],
+  subs: Player[],
+  roles: UserRoleEntry[]
+): string[] {
+  const byLower = new Map<string, string>();
+  const addName = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!byLower.has(key)) {
+      byLower.set(key, trimmed);
+    }
+  };
+
+  for (const team of teams) {
+    for (const player of team.players) {
+      addName(player.name);
+    }
+  }
+  for (const sub of subs) {
+    addName(sub.name);
+  }
+  for (const entry of roles) {
+    addName(entry.name);
+  }
+
+  return Array.from(byLower.values()).sort((a, b) => a.localeCompare(b));
+}
+
+export function isAdminUser(
+  userName: string | null | undefined,
+  roles: UserRoleEntry[]
+): boolean {
+  const normalized = (userName ?? '').trim().toLowerCase();
+  if (!normalized) return false;
+  return roles.some(
+    (entry) =>
+      entry.name.trim().toLowerCase() === normalized &&
+      entry.type.trim().toLowerCase() === 'admin'
+  );
+}
+
+export function findRosterTeamNameForPlayer(
+  userName: string | null | undefined,
+  teams: Team[]
+): string | null {
+  const normalized = (userName ?? '').trim().toLowerCase();
+  if (!normalized) return null;
+  for (const team of teams) {
+    if (team.players.some((player) => player.name.trim().toLowerCase() === normalized)) {
+      return team.name;
+    }
+  }
+  return null;
 }
 
 function buildPlayerExportRow(

@@ -21,6 +21,7 @@ import type {
   ScheduleMatchup,
   Team,
   TeamStanding,
+  UserRoleEntry,
   WeekSchedule,
 } from '../types/league';
 import { formatTeamLabel } from '../utils/uiHelpers';
@@ -36,6 +37,7 @@ export interface SheetEndpoints {
   pointsUrl: string;
   handicapsUrl: string;
   adminUrl: string;
+  rolesUrl: string;
   updateUrl: string;
 }
 
@@ -48,6 +50,7 @@ function createEmptyEndpoints(): SheetEndpoints {
     pointsUrl: '',
     handicapsUrl: '',
     adminUrl: '',
+    rolesUrl: '',
     updateUrl: '',
   };
 }
@@ -237,6 +240,56 @@ export function parseSubsCsv(csvText: string): Player[] {
   }
 
   return subs;
+}
+
+/**
+ * Parses Roles CSV rows with columns: Name, Type (e.g. Admin, Player, Sub)
+ */
+export function parseRolesCsv(csvText: string): UserRoleEntry[] {
+  const lines = csvText
+    .replace(/^\uFEFF/, '')
+    .split(/\r\n|\r|\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const firstCols = splitCsvLine(lines[0]).map((c) =>
+    c.trim().toLowerCase().replace(/\s+/g, ' ')
+  );
+  const hasHeader = firstCols.some(
+    (c) =>
+      c === 'name' ||
+      c === 'player' ||
+      c === 'player name' ||
+      c === 'user' ||
+      c === 'type' ||
+      c === 'role'
+  );
+
+  let nameCol = 0;
+  let typeCol = 1;
+
+  if (hasHeader) {
+    const foundName = firstCols.findIndex(
+      (c) => c === 'name' || c === 'player' || c === 'player name' || c === 'user'
+    );
+    if (foundName !== -1) nameCol = foundName;
+
+    const foundType = firstCols.findIndex((c) => c === 'type' || c === 'role');
+    if (foundType !== -1) typeCol = foundType;
+  }
+
+  const startIndex = hasHeader ? 1 : 0;
+  const byName = new Map<string, UserRoleEntry>();
+  for (let i = startIndex; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i]);
+    const name = (cols[nameCol] ?? '').trim();
+    if (!name) continue;
+    const type = (cols[typeCol] ?? '').trim();
+    byName.set(name.toLowerCase(), { name, type });
+  }
+
+  return Array.from(byName.values());
 }
 
 function normalizeAttendanceStatus(
@@ -625,6 +678,7 @@ export function parseHandicapsCsv(csvText: string): PlayerHandicapEntry[] {
 export interface LoadedLeagueData {
   teams: Team[];
   subs: Player[];
+  roles: UserRoleEntry[];
   week: number | null;
   playerStatuses: PlayerStatusRecord[];
   schedule: WeekSchedule[];
@@ -654,6 +708,7 @@ export type ConfigSheetEntry =
 
 export interface ParsedConfigEntries {
   admin?: ConfigSheetEntry;
+  roles?: ConfigSheetEntry;
   roster?: ConfigSheetEntry;
   subs?: ConfigSheetEntry;
   absences?: ConfigSheetEntry;
@@ -769,6 +824,7 @@ export function parseConfigCsvEntries(csvText: string): ParsedConfigEntries {
     else if (rawKey === 'points') parsed.points = entry;
     else if (rawKey === 'handicaps') parsed.handicaps = entry;
     else if (rawKey === 'admin') parsed.admin = entry;
+    else if (rawKey === 'role' || rawKey === 'roles') parsed.roles = entry;
     else if (rawKey === 'update') parsed.update = entry;
   });
 
@@ -801,6 +857,7 @@ export function parseConfigCsv(
 
   const resolved: Partial<SheetEndpoints> = {};
   const adminUrl = resolveConfigEntryUrl(entries.admin, part1, part2);
+  const rolesUrl = resolveConfigEntryUrl(entries.roles, part1, part2);
   const rosterUrl = resolveConfigEntryUrl(entries.roster, part1, part2);
   const subsUrl = resolveConfigEntryUrl(entries.subs, part1, part2);
   const absencesUrl = resolveConfigEntryUrl(entries.absences, part1, part2);
@@ -810,6 +867,7 @@ export function parseConfigCsv(
   const updateUrl = resolveConfigEntryUrl(entries.update, part1, part2);
 
   if (adminUrl) resolved.adminUrl = adminUrl;
+  if (rolesUrl) resolved.rolesUrl = rolesUrl;
   if (rosterUrl) resolved.rosterUrl = rosterUrl;
   if (subsUrl) resolved.subsUrl = subsUrl;
   if (absencesUrl) resolved.absencesUrl = absencesUrl;
@@ -843,6 +901,7 @@ export async function loadSheetEndpoints(
 
       const overrides: Partial<SheetEndpoints> = {};
       const adminUrl = resolveConfigEntryUrl(entries.admin, template.part1, template.part2);
+      const rolesUrl = resolveConfigEntryUrl(entries.roles, template.part1, template.part2);
       const rosterUrl = resolveConfigEntryUrl(entries.roster, template.part1, template.part2);
       const subsUrl = resolveConfigEntryUrl(entries.subs, template.part1, template.part2);
       const absencesUrl = resolveConfigEntryUrl(entries.absences, template.part1, template.part2);
@@ -852,6 +911,7 @@ export async function loadSheetEndpoints(
       const updateUrl = resolveConfigEntryUrl(entries.update, template.part1, template.part2);
 
       if (adminUrl) overrides.adminUrl = adminUrl;
+      if (rolesUrl) overrides.rolesUrl = rolesUrl;
       if (rosterUrl) overrides.rosterUrl = rosterUrl;
       if (subsUrl) overrides.subsUrl = subsUrl;
       if (absencesUrl) overrides.absencesUrl = absencesUrl;
@@ -1000,9 +1060,24 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     return { handicaps: [], live: false };
   };
 
+  const fetchRoles = async (): Promise<{ roles: UserRoleEntry[]; live: boolean }> => {
+    try {
+      if (endpoints.rolesUrl) {
+        const res = await fetch(withCacheBust(endpoints.rolesUrl), { cache: 'no-store' });
+        if (res.ok) {
+          return { roles: parseRolesCsv(await res.text()), live: true };
+        }
+      }
+    } catch {
+      // keep empty
+    }
+    return { roles: [], live: false };
+  };
+
   const [
     rosterRes,
     subsRes,
+    rolesRes,
     adminRes,
     statusRes,
     scheduleRes,
@@ -1011,6 +1086,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
   ] = await Promise.all([
     fetchRoster(),
     fetchSubs(),
+    fetchRoles(),
     fetchAdminMeta(),
     fetchPlayerStatusCsv(),
     fetchSchedule(),
@@ -1047,6 +1123,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
   return {
     teams: rosterRes.teams,
     subs: subsRes.subs,
+    roles: rolesRes.roles,
     week: currentWeek,
     playerStatuses,
     schedule: scheduleRes.schedule,
@@ -1058,6 +1135,7 @@ export async function loadLeagueData(): Promise<LoadedLeagueData> {
     source:
       rosterRes.live ||
       subsRes.live ||
+      rolesRes.live ||
       weekLive ||
       scheduleRes.live ||
       pointsRes.live ||

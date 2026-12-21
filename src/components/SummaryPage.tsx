@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
 import type { ActivePlayer, Course, ScoresMap, Team } from '../types/league';
 import {
+  areAllNineHolesCompleted,
   computeMatchSummary,
   computePlayerTotals,
   getLowestMatchHandicap,
@@ -18,6 +20,11 @@ interface SummaryPageProps {
   teamBPlayers: ActivePlayer[];
   scores: ScoresMap;
   onGoSetup: () => void;
+  onExport: () => void;
+  isExporting: boolean;
+  allPlayersNoShow?: boolean;
+  exportStatus: { ok: boolean; message: string } | null;
+  onDismissExportStatus: () => void;
 }
 
 export function SummaryPage({
@@ -29,7 +36,20 @@ export function SummaryPage({
   teamBPlayers,
   scores,
   onGoSetup,
+  onExport,
+  isExporting,
+  allPlayersNoShow = false,
+  exportStatus,
+  onDismissExportStatus,
 }: SummaryPageProps) {
+  const exportBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (exportStatus && exportBannerRef.current) {
+      exportBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [exportStatus]);
+
   if (!course) {
     return (
       <div className={shared.page}>
@@ -56,6 +76,11 @@ export function SummaryPage({
   const hasTeamASection = teamAPlayers.length > 0 || hasTeamAGhost;
   const hasTeamBSection = teamBPlayers.length > 0 || hasTeamBGhost;
   const hasMatchSelected = hasTeamASection || hasTeamBSection;
+  const activePlayers = [...teamAPlayers, ...teamBPlayers];
+  const canSubmit = areAllNineHolesCompleted(activePlayers, scores) || allPlayersNoShow;
+  const submitDisabledReason = canSubmit
+    ? undefined
+    : 'Enter scores for all 9 holes to submit';
 
   const totalBestA = summary.holes.reduce((s, h) => s + (h.completed ? h.bestNetPtsA : 0), 0);
   const totalBestB = summary.holes.reduce((s, h) => s + (h.completed ? h.bestNetPtsB : 0), 0);
@@ -166,11 +191,43 @@ export function SummaryPage({
             {summary.completedHolesCount} / 9 Holes Scored
           </span>
         </div>
-        <div className={shared.courseMeta}>
-          {week !== null ? `Week ${week} · ` : ''}
-          {course.name} · Par {totalPar}
+        <div className={styles.headerActions}>
+          <div className={shared.courseMeta}>
+            {week !== null ? `Week ${week} · ` : ''}
+            {course.name} · Par {totalPar}
+          </div>
+          <button
+            id="summary-submit-top-btn"
+            type="button"
+            className={`${shared.exportBtn} ${styles.topSubmitBtn}`}
+            disabled={!canSubmit || isExporting}
+            title={submitDisabledReason}
+            onClick={onExport}
+          >
+            {isExporting ? 'Submitting...' : 'Submit'}
+          </button>
         </div>
       </div>
+
+      {exportStatus && (
+        <div
+          ref={exportBannerRef}
+          role={exportStatus.ok ? 'status' : 'alert'}
+          className={`export-banner ${
+            exportStatus.ok ? 'export-banner-ok' : 'export-banner-err'
+          } ${shared.inlineExportBanner}`}
+        >
+          <span>{exportStatus.message}</span>
+          <button
+            type="button"
+            className="export-banner-close"
+            aria-label="Dismiss submit notice"
+            onClick={onDismissExportStatus}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <section className={styles.scoreboardCard} aria-label="Final Match Totals">
         <h2 className={styles.sectionHeading}>Team Points</h2>
@@ -329,6 +386,21 @@ export function SummaryPage({
           </table>
         </div>
       </section>
+
+      <footer className={shared.footerActions}>
+        <div className={shared.footerRight}>
+          <button
+            id="summary-submit-bottom-btn"
+            type="button"
+            className={shared.exportBtn}
+            disabled={!canSubmit || isExporting}
+            title={submitDisabledReason}
+            onClick={onExport}
+          >
+            {isExporting ? 'Submitting...' : 'Submit'}
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }
