@@ -12,28 +12,39 @@ import {
   loadSheetEndpoints,
   normalizeSheetUrl,
   parseAdminCsv,
+  parseAdminDarkModeCsv,
   parseAdminPasswordCsv,
   parseAdminWeekCsv,
   parseConfigCsv,
   parseConfigCsvEntries,
+  parseContactsCsv,
   parseCoursesCsv,
   parseHandicapsCsv,
+  parsePlayersCsv,
   parsePlayerStatusCsv,
   parsePointsCsv,
   parseRolesCsv,
-  parseRosterCsv,
   parseScheduleCsv,
-  parseSubsCsv,
   removeSubPlayerFromSheet,
   resetActiveEndpoints,
   saveAdminPlayerScoreToSheet,
   saveAdminTeamPointsToSheet,
+  saveContactInfoToSheet,
   saveCurrentWeekToSheet,
+  saveDarkModeEnabledToSheet,
   savePlayerStatusToSheet,
   saveWeekScheduleToSheet,
   verifyAdminPassword,
 } from '../data/leagueData';
 import type { Course, Player, Team } from '../types/league';
+import {
+  findContactForUser,
+  isPresetCarrierValue,
+  normalizeCarrierDomain,
+  normalizePhoneNumber,
+  upsertContactEntry,
+  validateContactInput,
+} from './contacts';
 import {
   applyRosterAddition,
   applySubAddition,
@@ -380,42 +391,49 @@ test('computePlayerTotals sums gross, net, and adjusted totals for completed hol
   assert.equal(totals.adjTone, 'over');
 });
 
-test('CSV parsers handle Roster CSV and Subs CSV formats with BOM and CRLF', () => {
-  const rosterCsv = [
-    '\uFEFFTeam,Name,Handicap',
-    '1,Pete H,4',
-    '1,Mark T,10',
+test('parsePlayersCsv splits team players and subs by Type === "Sub" and leaves handicaps NaN for the Handicaps sheet', () => {
+  const playersCsv = [
+    '\uFEFFName,Team,Type,Email,Text Number,Text Carrier,Dark Mode,Communication Method,Default Hole Entry',
+    'Pete H,1,Admin,,,,,,',
+    'Mark T,1,Player,,,,,,',
+    'John S,Team 2,Player,,,,,,',
+    'Tom W,2,,,,,,,',
+    'Yvonne,,Sub,,,,,,',
+    'Chris,Sub,Sub,,,,,,',
+    'Odd Player,Sub,Player,,,,,,',
   ].join('\r\n');
-  const parsedTeams = parseRosterCsv(rosterCsv);
-  assert.equal(parsedTeams.length, 1);
-  assert.equal(parsedTeams[0].name, '1');
-  assert.equal(parsedTeams[0].players[0].name, 'Pete H');
-  assert.equal(parsedTeams[0].players[0].handicap, 4);
-  assert.equal(parsedTeams[0].players[1].handicap, 10);
+  const parsed = parsePlayersCsv(playersCsv);
+  assert.equal(parsed.teams.length, 3);
+  assert.equal(parsed.teams[0].name, 'Team 1');
+  assert.deepEqual(
+    parsed.teams[0].players.map((p) => p.name),
+    ['Pete H', 'Mark T']
+  );
+  assert.equal(Number.isNaN(parsed.teams[0].players[0].handicap), true);
+  assert.equal(Number.isNaN(parsed.teams[0].players[1].handicap), true);
+  assert.equal(parsed.teams[1].name, 'Team 2');
+  assert.deepEqual(
+    parsed.teams[1].players.map((p) => p.name),
+    ['John S', 'Tom W']
+  );
+  // Only rows with Type === "Sub" are treated as subs (not Team === "Sub" with Type !== "Sub")
+  assert.equal(parsed.teams[2].name, 'Sub');
+  assert.deepEqual(
+    parsed.teams[2].players.map((p) => p.name),
+    ['Odd Player']
+  );
+  assert.deepEqual(
+    parsed.subs.map((s) => s.name),
+    ['Yvonne', 'Chris']
+  );
+  assert.equal(Number.isNaN(parsed.subs[0].handicap), true);
+  assert.equal(Number.isNaN(parsed.subs[1].handicap), true);
 
   // formatTeamLabel formats numeric teams cleanly while preserving prefixed/custom names
   assert.equal(formatTeamLabel('1'), 'Team 1');
   assert.equal(formatTeamLabel('Team 1'), 'Team 1');
   assert.equal(formatTeamLabel('  8 '), 'Team 8');
   assert.equal(formatTeamLabel(''), '');
-
-  // Reordered Team/Name columns also resolve by header name
-  const reorderedRoster = parseRosterCsv('Name,Handicap,Team\nJohn S,11,2\nTom W,10,2');
-  assert.equal(reorderedRoster.length, 1);
-  assert.equal(reorderedRoster[0].name, '2');
-  assert.equal(reorderedRoster[0].players[0].name, 'John S');
-
-  // Headerless 3-column CSV also works cleanly
-  const headerlessRoster = parseRosterCsv('2,John S,11\n2,Tom W,10');
-  assert.equal(headerlessRoster.length, 1);
-  assert.equal(headerlessRoster[0].name, '2');
-  assert.equal(headerlessRoster[0].players.length, 2);
-
-  const subsCsv = ['\uFEFFName,Handicap', 'Yvonne,4', 'Chris,24'].join('\r\n');
-  const parsedSubs = parseSubsCsv(subsCsv);
-  assert.equal(parsedSubs.length, 2);
-  assert.equal(parsedSubs[0].name, 'Yvonne');
-  assert.equal(parsedSubs[1].handicap, 24);
 });
 
 test('CONFIG_CSV_URL resolves update endpoint and exportCompletedRounds sends expected { week, course, rows } payload', async () => {
@@ -703,6 +721,7 @@ test('normalizeSheetUrl and parseConfigCsv resolve scheme-less URLs from Config 
   const configCsv = [
     '\uFEFFKey,URL',
     'Admin,docs.google.com/spreadsheets/admin',
+    'Players,docs.google.com/spreadsheets/players',
     'Roster,docs.google.com/spreadsheets/roster',
     'Subs,docs.google.com/spreadsheets/subs',
     'Absences,docs.google.com/spreadsheets/absences',
@@ -712,8 +731,9 @@ test('normalizeSheetUrl and parseConfigCsv resolve scheme-less URLs from Config 
 
   const parsed = parseConfigCsv(configCsv);
   assert.equal(parsed.adminUrl, 'https://docs.google.com/spreadsheets/admin');
-  assert.equal(parsed.rosterUrl, 'https://docs.google.com/spreadsheets/roster');
-  assert.equal(parsed.subsUrl, 'https://docs.google.com/spreadsheets/subs');
+  assert.equal(parsed.playersUrl, 'https://docs.google.com/spreadsheets/players');
+  assert.equal('rosterUrl' in parsed, false);
+  assert.equal('subsUrl' in parsed, false);
   assert.equal(parsed.absencesUrl, 'https://docs.google.com/spreadsheets/absences');
   assert.equal(parsed.scheduleUrl, 'https://docs.google.com/spreadsheets/schedule');
   assert.equal(parsed.updateUrl, 'https://script.google.com/macros/s/abc/exec');
@@ -731,9 +751,9 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
   const customConfigCsv = [
     'Key,URL',
     'Admin,docs.google.com/custom-admin',
-    'Roster,docs.google.com/custom-roster',
-    'Subs,docs.google.com/custom-subs',
+    'Players,docs.google.com/custom-players',
     'Absences,docs.google.com/custom-absences',
+    'Handicaps,docs.google.com/custom-handicaps',
     'Update,script.google.com/custom-update',
   ].join('\r\n');
 
@@ -748,14 +768,16 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     if (u.startsWith('https://docs.google.com/custom-admin')) {
       return new Response('Password,Week\r\npete,8\r\n', { status: 200 });
     }
-    if (u.startsWith('https://docs.google.com/custom-roster')) {
+    if (u.startsWith('https://docs.google.com/custom-players')) {
       return new Response(
-        'Team,Name,Handicap\n1,Pete H,2\n1,Mark T,9',
+        'Name,Team,Type,Handicap\nPete H,1,Player,99\nMark T,1,Player,88\nYvonne,,Sub,77',
         { status: 200 }
       );
     }
-    if (u.startsWith('https://docs.google.com/custom-subs')) {
-      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
+    if (u.startsWith('https://docs.google.com/custom-handicaps')) {
+      return new Response('Name,Handicap\nPete H,2\nMark T,9\nYvonne,5', {
+        status: 200,
+      });
     }
     if (u.startsWith('https://docs.google.com/custom-absences')) {
       return new Response('Name,Status\r\nPete H,Absent\r\nMark T,\r\nYvonne,Absent', {
@@ -772,9 +794,13 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     assert.equal(loaded.statusSource, 'live');
     assert.equal(loaded.teams.length, 1);
     assert.equal(loaded.subs.length, 1);
+    // Handicaps come exclusively from the Handicaps sheet (ignoring any Players Handicap column)
+    assert.equal(loaded.teams[0]?.players[0]?.handicap, 2);
+    assert.equal(loaded.teams[0]?.players[1]?.handicap, 9);
+    assert.equal(loaded.subs[0]?.handicap, 5);
     assert.equal(getActiveEndpoints().updateUrl, 'https://script.google.com/custom-update');
     assert.equal(getActiveEndpoints().adminUrl, 'https://docs.google.com/custom-admin');
-    // Config + Roster + Subs + Admin + Status = 5 fetches
+    // Config + Players + Admin + Absences + Handicaps = 5 fetches
     assert.equal(fetchedOptions.length, 5);
     for (const item of fetchedOptions) {
       assert.equal(item.cache, 'no-store');
@@ -785,7 +811,7 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     assert.ok(pete);
     assert.equal(pete.week, 8);
     assert.equal(pete.role, 'player');
-    assert.equal(pete.teamName, '1');
+    assert.equal(pete.teamName, 'Team 1');
     assert.equal(pete.status, 'absent');
 
     const mark = loaded.playerStatuses.find((s) => s.playerName === 'Mark T');
@@ -807,8 +833,8 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
       if (u.startsWith('https://docs.google.com/custom-admin')) {
         return new Response('Password\r\npete\r\n', { status: 200 });
       }
-      if (u.startsWith('https://docs.google.com/custom-roster')) {
-        return new Response('Team,Name,Handicap\n1,Pete H,2', {
+      if (u.startsWith('https://docs.google.com/custom-players')) {
+        return new Response('Name,Team,Type\nPete H,1,Player', {
           status: 200,
         });
       }
@@ -820,7 +846,7 @@ test('loadLeagueData loads endpoints from CONFIG_CSV_URL, reads week from Admin 
     assert.equal(missingWeekLoaded.week, null);
     assert.deepEqual(missingWeekLoaded.subs, []);
 
-    // When Roster & Subs fetches fail, loadLeagueData returns empty arrays (no hardcoded fallback)
+    // When Players fetch fails, loadLeagueData returns empty arrays (no hardcoded fallback)
     globalThis.fetch = (async () => new Response('', { status: 404 })) as typeof fetch;
     resetActiveEndpoints();
     const unavailableLoaded = await loadLeagueData();
@@ -1018,18 +1044,76 @@ test('parseAdminCsv, parseAdminPasswordCsv, and parseAdminWeekCsv parse Password
   assert.deepEqual(parseAdminCsv('\uFEFFPassword,Week\r\npete,6\r\n'), {
     password: 'pete',
     week: 6,
+    darkModeEnabled: false,
   });
   assert.deepEqual(parseAdminCsv('Week,Password\nWeek 12,"secret,123"\n'), {
     password: 'secret,123',
     week: 12,
+    darkModeEnabled: false,
   });
   // Numeric password without a Week column must not be mistaken for Week
   assert.deepEqual(parseAdminCsv('Password\r\n1234\r\n'), {
     password: '1234',
     week: null,
+    darkModeEnabled: false,
   });
   assert.equal(parseAdminWeekCsv('Password,Week\r\npete,0\r\n'), null);
   assert.equal(parseAdminWeekCsv('Password,Week\r\npete,\r\n'), null);
+
+  // Dark Mode column parsing ("yes" -> true, anything else -> false)
+  assert.deepEqual(parseAdminCsv('\uFEFFPassword,Week,Dark Mode\r\npete,9,yes\r\n'), {
+    password: 'pete',
+    week: 9,
+    darkModeEnabled: true,
+  });
+  assert.equal(parseAdminDarkModeCsv('Password,Week,Dark Mode\npete,9,Yes'), true);
+  assert.equal(parseAdminDarkModeCsv('Password,Week,Dark Mode\npete,9,no'), false);
+  assert.equal(parseAdminDarkModeCsv('Password,Week,Dark Mode\npete,9,'), false);
+  assert.equal(parseAdminDarkModeCsv('Password,Week\npete,9'), false);
+});
+
+test('loadLeagueData exposes darkModeEnabled and saveDarkModeEnabledToSheet posts setDarkModeEnabled', async () => {
+  const expectedBase =
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub';
+  const mockUpdateUrl = 'https://script.google.com/macros/s/dark-mode-test/exec';
+  const postedPayloads: Array<Record<string, unknown>> = [];
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    if (u.startsWith(CONFIG_CSV_URL)) {
+      return new Response(`Key,URL/Gid\nAdmin,2033522403\nUpdate,${mockUpdateUrl}\n`, {
+        status: 200,
+      });
+    }
+    if (u.startsWith(`${expectedBase}?gid=2033522403&single=true&output=csv`)) {
+      return new Response('Password,Week,Dark Mode\r\npete,9,yes\r\n', { status: 200 });
+    }
+    if (u === mockUpdateUrl && init?.method === 'POST') {
+      postedPayloads.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ status: 'success' }), { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    resetActiveEndpoints();
+    const loaded = await loadLeagueData();
+    assert.equal(loaded.darkModeEnabled, true);
+
+    const hideRes = await saveDarkModeEnabledToSheet(false);
+    assert.equal(hideRes.ok, true);
+    assert.equal(postedPayloads[0]?.action, 'setDarkModeEnabled');
+    assert.equal(postedPayloads[0]?.enabled, false);
+
+    const showRes = await saveDarkModeEnabledToSheet(true);
+    assert.equal(showRes.ok, true);
+    assert.equal(postedPayloads[1]?.action, 'setDarkModeEnabled');
+    assert.equal(postedPayloads[1]?.enabled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetActiveEndpoints();
+  }
 });
 
 test('verifyAdminPassword checks password from Config-loaded Admin sheet URL and fails when missing', async () => {
@@ -1640,13 +1724,13 @@ test('Schedule CSV parsing, Config lookup, course/opponent resolution, and Admin
 });
 
 test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Admin URL for GID rows', async () => {
-  const assembledRoster = buildSheetCsvUrlFromGid(
+  const assembledPlayers = buildSheetCsvUrlFromGid(
     '0',
     'docs.google.com/spreadsheets/d/e/CUSTOM_SHEET_ID/pub?gid=',
     '&single=true&output=csv'
   );
   assert.equal(
-    assembledRoster,
+    assembledPlayers,
     'https://docs.google.com/spreadsheets/d/e/CUSTOM_SHEET_ID/pub?gid=0&single=true&output=csv'
   );
 
@@ -1658,8 +1742,7 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
   const urlsCsv = [
     '\uFEFFKey,URL/Gid',
     `Admin,${adminFullUrlNoScheme}`,
-    'Roster,0',
-    'Subs,125678983',
+    'Players,0',
     'Absences,333444',
     'Schedule,555666',
     'Update,script.google.com/macros/s/full-admin-exec/exec',
@@ -1671,12 +1754,8 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
     `${expectedBase}?gid=2033522403&single=true&output=csv`
   );
   assert.equal(
-    syncEndpoints.rosterUrl,
+    syncEndpoints.playersUrl,
     `${expectedBase}?gid=0&single=true&output=csv`
-  );
-  assert.equal(
-    syncEndpoints.subsUrl,
-    `${expectedBase}?gid=125678983&single=true&output=csv`
   );
   assert.equal(
     syncEndpoints.absencesUrl,
@@ -1704,12 +1783,9 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
       return new Response('Password,Week\r\npete,7\r\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=0&single=true&output=csv`)) {
-      return new Response('Team,Name,Handicap\n1,Pete H,2\n1,Mark T,9', {
+      return new Response('Name,Team,Type\nPete H,1,Player\nMark T,1,Player\nYvonne,,Sub', {
         status: 200,
       });
-    }
-    if (u.startsWith(`${expectedBase}?gid=125678983&single=true&output=csv`)) {
-      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=333444&single=true&output=csv`)) {
       return new Response('Name,Status\nPete H,Absent', { status: 200 });
@@ -1732,8 +1808,8 @@ test('URLs sheet with Key + URL/Gid extracts prefix/suffix directly from full Ad
     assert.equal(loaded.schedule[0]?.course, 'Lake Front');
     assert.equal(loaded.playerStatuses[0]?.status, 'absent');
 
-    // Only Config + 5 parallel fetches (Roster, Subs, Admin, Absences, Schedule) — no extra Admin pre-fetch
-    assert.equal(fetchedUrls.length, 6);
+    // Only Config + 4 parallel fetches (Players, Admin, Absences, Schedule)
+    assert.equal(fetchedUrls.length, 5);
 
     const authOk = await verifyAdminPassword('pete');
     assert.equal(authOk.ok, true);
@@ -1750,8 +1826,7 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
   const urlsCsv = [
     '\uFEFFKey,URL/Gid',
     'Admin,2033522403',
-    'Roster,0',
-    'Subs,125678983',
+    'Players,0',
     'Absences,333444',
     'Schedule,555666',
     'Update,script.google.com/macros/s/config-key-exec/exec',
@@ -1763,12 +1838,8 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
     `${expectedBase}?gid=2033522403&single=true&output=csv`
   );
   assert.equal(
-    syncEndpoints.rosterUrl,
+    syncEndpoints.playersUrl,
     `${expectedBase}?gid=0&single=true&output=csv`
-  );
-  assert.equal(
-    syncEndpoints.subsUrl,
-    `${expectedBase}?gid=125678983&single=true&output=csv`
   );
   assert.equal(
     syncEndpoints.absencesUrl,
@@ -1789,12 +1860,9 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
       return new Response('Password,Week\r\npete,8\r\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=0&single=true&output=csv`)) {
-      return new Response('Team,Name,Handicap\n1,Pete H,2\n1,Mark T,9', {
+      return new Response('Name,Team,Type\nPete H,1,Player\nMark T,1,Player\nYvonne,,Sub', {
         status: 200,
       });
-    }
-    if (u.startsWith(`${expectedBase}?gid=125678983&single=true&output=csv`)) {
-      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=333444&single=true&output=csv`)) {
       return new Response('Name,Status\nPete H,Absent', { status: 200 });
@@ -1823,8 +1891,8 @@ test('CONFIG_CSV_URL supplies full key template when all URLs sheet rows (includ
       `${expectedBase}?gid=2033522403&single=true&output=csv`
     );
     assert.equal(
-      endpoints.subsUrl,
-      `${expectedBase}?gid=125678983&single=true&output=csv`
+      endpoints.playersUrl,
+      `${expectedBase}?gid=0&single=true&output=csv`
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -1933,14 +2001,13 @@ test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and sta
   const urlsCsv = [
     '\uFEFFKey,URL/Gid',
     'Admin,2033522403',
-    'Roster,214943482',
-    'Subs,125678983',
+    'Players,214943482',
     'Points,777888',
     'Handicaps,999000',
   ].join('\r\n');
 
   const parsedUrls = parseConfigCsv(urlsCsv);
-  assert.equal(parsedUrls.rosterUrl, `${expectedBase}?gid=214943482&single=true&output=csv`);
+  assert.equal(parsedUrls.playersUrl, `${expectedBase}?gid=214943482&single=true&output=csv`);
   assert.equal(parsedUrls.pointsUrl, `${expectedBase}?gid=777888&single=true&output=csv`);
   assert.equal(parsedUrls.handicapsUrl, `${expectedBase}?gid=999000&single=true&output=csv`);
 
@@ -1954,10 +2021,7 @@ test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and sta
       return new Response('Password,Week\r\npete,5\r\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=214943482&single=true&output=csv`)) {
-      return new Response('Team,Name,Handicap\n1,Pete H,5', { status: 200 });
-    }
-    if (u.startsWith(`${expectedBase}?gid=125678983&single=true&output=csv`)) {
-      return new Response('Name,Handicap\nYvonne,5', { status: 200 });
+      return new Response('Name,Team,Type\nPete H,1,Player\nYvonne,,Sub', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=777888&single=true&output=csv`)) {
       return new Response(pointsCsv, { status: 200 });
@@ -1975,23 +2039,29 @@ test('Points and Handicaps CSV parsers, URL config keys, loadLeagueData, and sta
     assert.equal(loaded.handicapsSource, 'live');
     assert.equal(loaded.standings.length, 4);
     assert.equal(loaded.handicaps.length, 3);
-    assert.equal(loaded.teams[0]?.players[0]?.handicap, 5);
+    // Handicaps come verbatim from the Handicaps sheet
+    assert.equal(loaded.handicaps[0]?.handicap, 2);
+    assert.equal(loaded.teams[0]?.players[0]?.handicap, 2);
     assert.equal(loaded.subs[0]?.name, 'Yvonne');
+    assert.equal(loaded.subs[0]?.handicap, 5);
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();
   }
 });
 
-test('parseConfigCsv accepts both Role and Roles keys and parseRolesCsv/isAdminUser enforce role checks', async () => {
+test('parseConfigCsv accepts Player and Players keys (ignoring Role/Roles) and parseRolesCsv/isAdminUser enforce role checks', async () => {
   const expectedBase =
     'https://docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub';
 
-  const cfgSingular = parseConfigCsv('Key,URL/Gid\nRole,123456\n');
-  assert.equal(cfgSingular.rolesUrl, `${expectedBase}?gid=123456&single=true&output=csv`);
+  const cfgSingular = parseConfigCsv('Key,URL/Gid\nPlayer,123456\n');
+  assert.equal(cfgSingular.playersUrl, `${expectedBase}?gid=123456&single=true&output=csv`);
 
-  const cfgPlural = parseConfigCsv('Key,URL/Gid\nRoles,654321\n');
-  assert.equal(cfgPlural.rolesUrl, `${expectedBase}?gid=654321&single=true&output=csv`);
+  const cfgPlural = parseConfigCsv('Key,URL/Gid\nPlayers,654321\n');
+  assert.equal(cfgPlural.playersUrl, `${expectedBase}?gid=654321&single=true&output=csv`);
+
+  const cfgLegacy = parseConfigCsv('Key,URL/Gid\nRoles,999888\nRole,777666\n');
+  assert.equal(cfgLegacy.playersUrl, undefined);
 
   const rolesCsv = [
     '\uFEFFName,Type',
@@ -2046,12 +2116,12 @@ test('parseConfigCsv accepts both Role and Roles keys and parseRolesCsv/isAdminU
   assert.equal(findRosterTeamNameForPlayer('League Director', TEST_TEAMS), null);
   assert.equal(findRosterTeamNameForPlayer(null, TEST_TEAMS), null);
 
-  // Verify loadLeagueData fetches Roles CSV in parallel
+  // Verify loadLeagueData fetches Players CSV in parallel
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string | URL | Request) => {
     const u = String(url);
     if (u.startsWith(CONFIG_CSV_URL)) {
-      return new Response('Key,URL/Gid\nRole,123456\nRoster,214943482\n', { status: 200 });
+      return new Response('Key,URL/Gid\nPlayers,123456\nRoster,214943482\n', { status: 200 });
     }
     if (u.startsWith(`${expectedBase}?gid=123456&single=true&output=csv`)) {
       return new Response(rolesCsv, { status: 200 });
@@ -2138,6 +2208,133 @@ test('parseCoursesCsv handles 2-row-per-course layout, derives strokeIndex from 
     const loaded = await loadLeagueData();
     assert.equal(loaded.source, 'live');
     assert.deepEqual(loaded.courses, TEST_COURSES);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetActiveEndpoints();
+  }
+});
+
+test('Players config key, contact CSV parser, validation helpers, loadLeagueData, and saveContactInfoToSheet work end to end', async () => {
+  const expectedBase =
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTXJJTNRWFaGVvx9tXVwagTVoMDfkbjboKwkPm-zMqxl8DsROa8EEXcIIv9ZpIyKgV3EDFDD3Jnsyqa/pub';
+  const cfgCsv = [
+    'Key,URL/Gid',
+    'Players,1375257456',
+    'Update,https://script.google.com/macros/s/test/exec',
+  ].join('\n');
+
+  const cfg = parseConfigCsv(cfgCsv);
+  assert.equal(cfg.playersUrl, `${expectedBase}?gid=1375257456&single=true&output=csv`);
+
+  const contactsCsv = [
+    '\uFEFFName,Email,Text Number,Text Carrier',
+    'Alex,alex@example.com,(555) 123-4567,@TXT.ATT.NET',
+    'Jordan,jordan@example.com,1-555-987-6543,vtext.com',
+    ',ignored@example.com,5550001111,tmomail.net',
+  ].join('\r\n');
+
+  const parsed = parseContactsCsv(contactsCsv);
+  assert.deepEqual(parsed, [
+    {
+      name: 'Alex',
+      email: 'alex@example.com',
+      textNumber: '5551234567',
+      textCarrier: 'txt.att.net',
+    },
+    {
+      name: 'Jordan',
+      email: 'jordan@example.com',
+      textNumber: '5559876543',
+      textCarrier: 'vtext.com',
+    },
+  ]);
+
+  // Helper checks
+  assert.deepEqual(normalizePhoneNumber('1 (555) 222-3333'), { valid: true, digits: '5552223333' });
+  assert.deepEqual(normalizePhoneNumber(''), { valid: true, digits: '' });
+  assert.equal(normalizePhoneNumber('12345').valid, false);
+  assert.equal(normalizeCarrierDomain(' @TMOMAIL.NET '), 'tmomail.net');
+  assert.equal(isPresetCarrierValue('txt.att.net'), true);
+  assert.equal(isPresetCarrierValue('custom.gateway.net'), false);
+
+  assert.equal(
+    validateContactInput({
+      email: 'bad-email',
+      textNumber: '',
+      textCarrier: '',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateContactInput({
+      email: 'alex@example.com',
+      textNumber: '555-123-4567',
+      textCarrier: '@txt.att.net',
+    }).ok,
+    true
+  );
+  assert.equal(
+    validateContactInput({
+      email: 'alex@example.com',
+      textNumber: '5551234567',
+      textCarrier: 'invalid carrier',
+    }).ok,
+    false
+  );
+
+  assert.equal(findContactForUser(parsed, '  alex  ')?.email, 'alex@example.com');
+  assert.equal(findContactForUser(parsed, 'Missing'), null);
+
+  const upserted = upsertContactEntry(parsed, {
+    name: 'Morgan',
+    email: 'morgan@example.com',
+    textNumber: '555-444-5555',
+    textCarrier: 'tmomail.net',
+  });
+  assert.equal(upserted.length, 3);
+  assert.equal(upserted[2].textNumber, '5554445555');
+
+  // loadLeagueData + saveContactInfoToSheet
+  const originalFetch = globalThis.fetch;
+  const capturedBodies: Record<string, unknown>[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    if (u.startsWith(CONFIG_CSV_URL)) {
+      return new Response(cfgCsv, { status: 200 });
+    }
+    if (u.startsWith(`${expectedBase}?gid=1375257456&single=true&output=csv`)) {
+      return new Response(contactsCsv, { status: 200 });
+    }
+    if (u.includes('script.google.com/macros/s/test/exec')) {
+      capturedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return new Response(JSON.stringify({ status: 'success', action: 'updateContactInfo' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    resetActiveEndpoints();
+    const loaded = await loadLeagueData();
+    assert.equal(loaded.contactsSource, 'live');
+    assert.equal(loaded.contacts.length, 2);
+    assert.equal(loaded.contacts[0].email, 'alex@example.com');
+
+    const saveRes = await saveContactInfoToSheet({
+      name: 'Alex',
+      email: 'alex.new@example.com',
+      textNumber: '5553334444',
+      textCarrier: 'vtext.com',
+    });
+    assert.equal(saveRes.ok, true);
+    assert.equal(capturedBodies.length, 1);
+    assert.equal(capturedBodies[0].action, 'updateContactInfo');
+    assert.equal(capturedBodies[0].name, 'Alex');
+    assert.equal(capturedBodies[0].email, 'alex.new@example.com');
+    assert.equal(capturedBodies[0].textNumber, '5553334444');
+    assert.equal(capturedBodies[0].textCarrier, 'vtext.com');
   } finally {
     globalThis.fetch = originalFetch;
     resetActiveEndpoints();

@@ -24,7 +24,7 @@ function handleSetPlayerStatus(ss, data) {
   const lastCol = Math.max(absencesSheet.getLastColumn(), 2);
   const headers = absencesSheet.getRange(1, 1, 1, lastCol).getValues()[0];
 
-  // Find matching player row (Col A = Name, auto-populated from Roster & Subs)
+  // Find matching player row (Col A = Name, auto-populated from Players)
   const targetLower = playerName.replace(/\s+/g, " ").trim().toLowerCase();
   let targetRow = -1;
   if (lastRow >= 2) {
@@ -42,7 +42,7 @@ function handleSetPlayerStatus(ss, data) {
   }
   if (targetRow === -1) {
     throw new Error(
-      `Player "${playerName}" was not found in the Absences sheet. Add them to Roster or Subs first.`,
+      `Player "${playerName}" was not found in the Absences sheet. Add them to Players first.`,
     );
   }
 

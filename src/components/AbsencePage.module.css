@@ -60,6 +60,17 @@
   cursor: pointer;
 }
 
+.select:disabled {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: none;
+  background-color: var(--bg-surface-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+  opacity: 0.92;
+  cursor: not-allowed;
+}
+
 .currentHint {
   margin: 2px 0 0;
   font-size: 0.84rem;

@@ -34,7 +34,7 @@ export function createDefaultTeamSetup(teamName = ''): TeamSetup {
 export function createDefaultState(): PersistedLeagueState {
   return {
     version: 2,
-    page: 'match',
+    page: 'matchups',
     week: null,
     courseId: '',
     teamA: createDefaultTeamSetup(''),

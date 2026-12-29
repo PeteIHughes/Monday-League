@@ -20,6 +20,8 @@ interface SummaryPageProps {
   teamBPlayers: ActivePlayer[];
   scores: ScoresMap;
   onGoSetup: () => void;
+  onGoScorecard: () => void;
+  onGoHoleEntry: () => void;
   onExport: () => void;
   isExporting: boolean;
   allPlayersNoShow?: boolean;
@@ -36,6 +38,8 @@ export function SummaryPage({
   teamBPlayers,
   scores,
   onGoSetup,
+  onGoScorecard,
+  onGoHoleEntry,
   onExport,
   isExporting,
   allPlayersNoShow = false,
@@ -388,6 +392,14 @@ export function SummaryPage({
       </section>
 
       <footer className={shared.footerActions}>
+        <div className={shared.footerLeft}>
+          <button type="button" className={shared.primaryBtn} onClick={onGoScorecard}>
+            Scorecard
+          </button>
+          <button type="button" className={shared.secondaryBtn} onClick={onGoHoleEntry}>
+            Hole Scores
+          </button>
+        </div>
         <div className={shared.footerRight}>
           <button
             id="summary-submit-bottom-btn"

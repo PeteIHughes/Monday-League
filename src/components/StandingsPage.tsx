@@ -74,7 +74,7 @@ export function StandingsPage({
             Team Points
           </h2>
           <span className={styles.cardSubMeta}>
-            Click the column heading to change the sort order
+            Click a column heading to change the sort order
           </span>
         </div>
 

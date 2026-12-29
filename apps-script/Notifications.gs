@@ -11,7 +11,7 @@ function getRoleNamesByType_(ss, recipientType) {
   const allowedNames = new Set();
   if (!targetType) return allowedNames;
 
-  const rolesSheet = getSheetByNames(ss, ["Roles", "Role"]);
+  const rolesSheet = getSheetByNames(ss, ["Players", "Player"]);
   if (!rolesSheet || rolesSheet.getLastRow() < 2) return allowedNames;
 
   const values = rolesSheet.getDataRange().getValues();
@@ -41,7 +41,7 @@ function getRoleNamesByType_(ss, recipientType) {
 }
 
 function getRecipientEmails(ss, tabName, headerName, recipientType) {
-  const emailSheet = getSheetByNames(ss, [tabName]);
+  const emailSheet = getSheetByNames(ss, [tabName, "Players", "Player"]);
   if (!emailSheet) return [];
 
   const values = emailSheet.getDataRange().getValues();
@@ -91,7 +91,7 @@ function getRecipientEmails(ss, tabName, headerName, recipientType) {
 }
 
 function getTextRecipients(ss, tabName, recipientType) {
-  const emailSheet = getSheetByNames(ss, [tabName]);
+  const emailSheet = getSheetByNames(ss, [tabName, "Players", "Player"]);
   if (!emailSheet) return [];
 
   const values = emailSheet.getDataRange().getValues();
@@ -244,56 +244,47 @@ function buildWeeklyRosterInfo_(ss) {
   const teamByPlayerKey = new Map();
   const teamLabelByNum = new Map();
   const teamLabelByKey = new Map();
-  const fallbackHandicapByKey = new Map();
   const orderedRosterPlayers = [];
   const orderedSubs = [];
   const subKeySet = new Set();
 
-  const rosterSheet = getSheetByNames(ss, ["Roster"]);
-  if (rosterSheet && rosterSheet.getLastRow() >= 2) {
-    const values = rosterSheet.getDataRange().getValues();
-    for (let i = 1; i < values.length; i++) {
-      const rawTeam = String(values[i][0] || "").trim();
-      const playerName = String(values[i][1] || "").trim();
-      const hcp = values[i][2];
-      if (!rawTeam || !playerName) continue;
+  const playersSheet = getSheetByNames(ss, ["Players", "Player"]);
+  if (playersSheet && playersSheet.getLastRow() >= 2) {
+    const values = playersSheet.getDataRange().getValues();
+    const headers = values[0].map((h) => String(h || "").trim().toLowerCase());
+    const nameCol = findHeaderIndexByCandidates_(headers, ["name", "player", "player name", "user"]);
+    const teamCol = findHeaderIndexByCandidates_(headers, ["team", "team name"]);
+    const typeCol = findHeaderIndexByCandidates_(headers, ["type", "role"]);
+    if (nameCol !== -1 && teamCol !== -1) {
+      for (let i = 1; i < values.length; i++) {
+        const playerName = String(values[i][nameCol] || "").trim();
+        if (!playerName) continue;
+        const rawTeam = String(values[i][teamCol] || "").trim();
+        const rawType = typeCol !== -1 ? String(values[i][typeCol] || "").trim().toLowerCase() : "";
+        const pKey = normalizeNameKey_(playerName);
+        if (rawType === "sub") {
+          subKeySet.add(pKey);
+          orderedSubs.push({ name: playerName });
+          continue;
+        }
+        if (!rawTeam) continue;
 
-      const teamLabel = formatTeamLabel_(rawTeam);
-      const teamKey = teamLabel.toLowerCase();
-      const num = extractTeamNumber(rawTeam);
-      if (num !== Number.MAX_SAFE_INTEGER && !teamLabelByNum.has(num)) {
-        teamLabelByNum.set(num, teamLabel);
-      }
-      teamLabelByKey.set(rawTeam.toLowerCase(), teamLabel);
-      teamLabelByKey.set(teamKey, teamLabel);
+        const teamLabel = formatTeamLabel_(rawTeam);
+        const teamKey = teamLabel.toLowerCase();
+        const num = extractTeamNumber(rawTeam);
+        if (num !== Number.MAX_SAFE_INTEGER && !teamLabelByNum.has(num)) {
+          teamLabelByNum.set(num, teamLabel);
+        }
+        teamLabelByKey.set(rawTeam.toLowerCase(), teamLabel);
+        teamLabelByKey.set(teamKey, teamLabel);
 
-      if (!teamPlayersByTeamKey.has(teamKey)) {
-        teamPlayersByTeamKey.set(teamKey, []);
+        if (!teamPlayersByTeamKey.has(teamKey)) {
+          teamPlayersByTeamKey.set(teamKey, []);
+        }
+        teamPlayersByTeamKey.get(teamKey).push(playerName);
+        teamByPlayerKey.set(pKey, teamLabel);
+        orderedRosterPlayers.push({ name: playerName, teamLabel: teamLabel });
       }
-      teamPlayersByTeamKey.get(teamKey).push(playerName);
-
-      const pKey = normalizeNameKey_(playerName);
-      teamByPlayerKey.set(pKey, teamLabel);
-      if (hcp !== "" && hcp !== null && hcp !== undefined) {
-        fallbackHandicapByKey.set(pKey, hcp);
-      }
-      orderedRosterPlayers.push({ name: playerName, teamLabel: teamLabel });
-    }
-  }
-
-  const subsSheet = getSheetByNames(ss, ["Subs"]);
-  if (subsSheet && subsSheet.getLastRow() >= 2) {
-    const values = subsSheet.getDataRange().getValues();
-    for (let i = 1; i < values.length; i++) {
-      const subName = String(values[i][0] || "").trim();
-      const hcp = values[i][1];
-      if (!subName) continue;
-      const sKey = normalizeNameKey_(subName);
-      subKeySet.add(sKey);
-      if (hcp !== "" && hcp !== null && hcp !== undefined) {
-        fallbackHandicapByKey.set(sKey, hcp);
-      }
-      orderedSubs.push({ name: subName });
     }
   }
 
@@ -302,7 +293,6 @@ function buildWeeklyRosterInfo_(ss) {
     teamByPlayerKey: teamByPlayerKey,
     teamLabelByNum: teamLabelByNum,
     teamLabelByKey: teamLabelByKey,
-    fallbackHandicapByKey: fallbackHandicapByKey,
     orderedRosterPlayers: orderedRosterPlayers,
     orderedSubs: orderedSubs,
     subKeySet: subKeySet,
@@ -447,11 +437,7 @@ function readHandicapsForEmail_(ss, rosterInfo) {
 
   const getHcp = (name) => {
     const key = normalizeNameKey_(name);
-    if (liveHandicapByKey.has(key)) return liveHandicapByKey.get(key);
-    if (rosterInfo.fallbackHandicapByKey.has(key)) {
-      return rosterInfo.fallbackHandicapByKey.get(key);
-    }
-    return "";
+    return liveHandicapByKey.has(key) ? liveHandicapByKey.get(key) : "";
   };
 
   const teamPlayers = rosterInfo.orderedRosterPlayers.map((p) => ({
@@ -526,9 +512,9 @@ function handleSendWeeklyEmail(ss, data) {
     throw new Error("Could not determine the current week.");
   }
 
-  const recipients = getRecipientEmails(ss, "eMails", "Email", "");
+  const recipients = getRecipientEmails(ss, "Players", "Email", "");
   if (recipients.length === 0) {
-    throw new Error('No recipient email addresses found in the "eMails" tab.');
+    throw new Error('No recipient email addresses found in the "Players" tab.');
   }
 
   const rosterInfo = buildWeeklyRosterInfo_(ss);
@@ -568,3 +554,127 @@ function handleSendWeeklyEmail(ss, data) {
     teamCount: standings.length,
   };
 }
+
+function ensureSheetHeaderColumn_(sheet, headers, candidates, defaultTitle) {
+  const existingIdx = findHeaderIndexByCandidates_(headers, candidates);
+  if (existingIdx !== -1) {
+    return existingIdx + 1;
+  }
+  const newCol = Math.max(sheet.getLastColumn(), headers.length, 1) + 1;
+  sheet.getRange(1, newCol).setValue(defaultTitle);
+  while (headers.length < newCol - 1) {
+    headers.push("");
+  }
+  headers.push(String(defaultTitle).trim().toLowerCase());
+  return newCol;
+}
+
+function handleUpdateContactInfo(ss, data) {
+  const contactSheet = getSheetByNames(ss, ["Players", "Player"]);
+  if (!contactSheet) {
+    throw new Error('Could not find a "Players" tab in the spreadsheet.');
+  }
+
+  const rawName = String(data.name || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!rawName) {
+    throw new Error("Missing player name.");
+  }
+
+  const email = String(data.email || "").trim();
+  if (email && (/^[=+-]/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    throw new Error("Invalid email address.");
+  }
+
+  const rawNumber = String(data.textNumber || "").trim();
+  let digits = "";
+  if (rawNumber) {
+    digits = rawNumber.replace(/\D/g, "");
+    if (digits.length === 11 && digits.startsWith("1")) {
+      digits = digits.slice(1);
+    }
+    if (digits.length !== 10) {
+      throw new Error("Text number must be a 10-digit phone number (or blank).");
+    }
+  }
+
+  const textCarrier = String(data.textCarrier || "")
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase();
+  if (
+    textCarrier &&
+    (/^[=+-]/.test(textCarrier) ||
+      /\s/.test(textCarrier) ||
+      !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(textCarrier))
+  ) {
+    throw new Error("Invalid text carrier domain (e.g. txt.att.net).");
+  }
+
+  const lastCol = Math.max(contactSheet.getLastColumn(), 1);
+  const headerValues = contactSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const headers = headerValues.map((h) => String(h || "").trim().toLowerCase());
+
+  const nameCol = ensureSheetHeaderColumn_(
+    contactSheet,
+    headers,
+    ["name", "player", "player name", "user"],
+    "Name",
+  );
+  const emailCol = ensureSheetHeaderColumn_(
+    contactSheet,
+    headers,
+    ["email", "e-mail", "email address", "e-mail address"],
+    "Email",
+  );
+  const numberCol = ensureSheetHeaderColumn_(
+    contactSheet,
+    headers,
+    ["text number", "phone", "phone number", "sms number"],
+    "Text Number",
+  );
+  const carrierCol = ensureSheetHeaderColumn_(
+    contactSheet,
+    headers,
+    ["text carrier", "carrier", "sms carrier"],
+    "Text Carrier",
+  );
+
+  const targetKey = normalizeNameKey_(rawName);
+  const lastRow = contactSheet.getLastRow();
+  let targetRow = -1;
+
+  if (lastRow >= 2) {
+    const names = contactSheet.getRange(2, nameCol, lastRow - 1, 1).getValues();
+    for (let i = 0; i < names.length; i++) {
+      if (normalizeNameKey_(names[i][0]) === targetKey) {
+        targetRow = i + 2;
+        break;
+      }
+    }
+  }
+
+  const isNewRow = targetRow === -1;
+  if (isNewRow) {
+    targetRow = Math.max(lastRow, 1) + 1;
+    contactSheet.getRange(targetRow, nameCol).setValue(rawName);
+  }
+
+  contactSheet.getRange(targetRow, emailCol).setValue(email);
+  const numberCell = contactSheet.getRange(targetRow, numberCol);
+  numberCell.setNumberFormat("@");
+  numberCell.setValue(digits);
+  contactSheet.getRange(targetRow, carrierCol).setValue(textCarrier);
+
+  return {
+    status: "success",
+    action: "updateContactInfo",
+    name: rawName,
+    email: email,
+    textNumber: digits,
+    textCarrier: textCarrier,
+    created: isNewRow,
+  };
+}
+

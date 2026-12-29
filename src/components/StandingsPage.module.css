@@ -63,21 +63,27 @@
 
 .clearSearchBtn {
   position: absolute;
-  right: 4px;
-  min-width: 32px;
-  min-height: 32px;
-  border: none;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 1.1rem;
-  font-weight: 700;
-  line-height: 1;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.clearSearchBtn:hover {
-  background-color: var(--blue-50);
+.clearSearchBtn:hover,
+.clearSearchBtn:focus-visible {
+  background-color: var(--blue-200);
+  border-color: var(--border-strong);
   color: var(--text-accent);
 }
 

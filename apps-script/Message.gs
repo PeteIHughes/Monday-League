@@ -124,7 +124,7 @@ function buildScoresHtmlTables_(rows) {
         }
         const scoreHtml = escapeHtml_(p.scoreText).replace(
           /^(Score:\s*)(.+)$/,
-          "$1<strong>$2</strong>",
+          `<span style="${EMAIL_STYLES.scoreCardLabel}">$1</span><strong>$2</strong>`,
         );
         return (
           `<tr>` +
@@ -149,7 +149,9 @@ function buildScoresHtmlTables_(rows) {
       `</tr>` +
       `<tr>` +
       `<td colspan="2" style="${EMAIL_STYLES.scoreCardFooter}">` +
-      `Match Pts: ${escapeHtml_(team.matchPts)}&nbsp;&nbsp;&middot;&nbsp;&nbsp;Team Pts: ${escapeHtml_(team.teamPts)}` +
+      `Match Pts: <strong style="${EMAIL_STYLES.scoreCardFooterValue}">${escapeHtml_(team.matchPts)}</strong>` +
+      `&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp` +
+      `Team Pts: <strong style="${EMAIL_STYLES.scoreCardFooterValue}">${escapeHtml_(team.teamPts)}</strong>` +
       `</td>` +
       `</tr>` +
       `</table>`
@@ -161,6 +163,10 @@ function buildScoresHtmlTables_(rows) {
 
 function wrapEmailHtml_(contentHtml) {
   return `<div style="${EMAIL_STYLES.wrapper}">${contentHtml}</div>`;
+}
+
+function wrapWeeklyEmailHtml_(contentHtml) {
+  return `<div style="${EMAIL_STYLES.weeklyWrapper}">${contentHtml}</div>`;
 }
 
 function buildSubmissionSubject(week) {
@@ -307,7 +313,13 @@ function buildWeeklyEmailBody(
 }
 
 function buildWeeklySectionHeading_(title) {
-  return `<h3 style="${EMAIL_STYLES.sectionHeading}">${escapeHtml_(title)}</h3>`;
+  return (
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.sectionHeadingTable}">` +
+    `<tr>` +
+    `<td style="${EMAIL_STYLES.sectionHeadingCell}">${escapeHtml_(title)}</td>` +
+    `</tr>` +
+    `</table>`
+  );
 }
 
 function buildWeeklyEmailHtmlBody(
@@ -324,21 +336,28 @@ function buildWeeklyEmailHtmlBody(
   // Schedule header
   const metaParts = [];
   if (scheduleInfo && scheduleInfo.date) {
-    metaParts.push(`Date: ${scheduleInfo.date}`);
+    metaParts.push(
+      `Date: <span style="${EMAIL_STYLES.weeklyMetaValue}">${escapeHtml_(scheduleInfo.date)}</span>`,
+    );
   }
   if (scheduleInfo && scheduleInfo.course) {
-    metaParts.push(`Course: ${scheduleInfo.course}`);
+    metaParts.push(
+      `Course: <span style="${EMAIL_STYLES.weeklyMetaValue}">${escapeHtml_(scheduleInfo.course)}</span>`,
+    );
   }
   parts.push(
     `<h2 style="${EMAIL_STYLES.weeklyTitle}">${escapeHtml_(`SCHEDULE - WEEK ${week}`)}</h2>` +
       (metaParts.length > 0
-        ? `<p style="${EMAIL_STYLES.weeklyMeta}">${escapeHtml_(metaParts.join("  |  "))}</p>`
+        ? `<p style="${EMAIL_STYLES.weeklyMeta}">${metaParts.join("&nbsp;&nbsp;|&nbsp;&nbsp;")}</p>`
         : ""),
   );
 
   // Matchups table
   const formatMatchupTeamHtml_ = (raw) =>
-    escapeHtml_(raw).replace(/^((?:Team\s+)?)(\d+)(?=\s|$|\()/i, "$1<strong>$2</strong>");
+    escapeHtml_(raw).replace(
+      /^((?:Team\s+)?)(\d+)(?=\s|$|\()/i,
+      `$1<strong style="${EMAIL_STYLES.matchupTeamNum}">$2</strong>`,
+    );
   let matchupsHtml = buildWeeklySectionHeading_("MATCHUPS");
   if (matchups && matchups.length > 0) {
     const rowsHtml = matchups
@@ -348,9 +367,9 @@ function buildWeeklyEmailHtmlBody(
         if (vsMatch) {
           return (
             `<tr style="${bg}">` +
-            `<td style="${EMAIL_STYLES.matchupCell}">${formatMatchupTeamHtml_(vsMatch[1])}</td>` +
-            `<td style="${EMAIL_STYLES.matchupVsCell}">vs</td>` +
-            `<td style="${EMAIL_STYLES.matchupCell}">${formatMatchupTeamHtml_(vsMatch[2])}</td>` +
+            `<td width="${EMAIL_THEME.matchupColTeam}" style="${EMAIL_STYLES.matchupCell}">${formatMatchupTeamHtml_(vsMatch[1])}</td>` +
+            `<td width="${EMAIL_THEME.matchupColVs}" style="${EMAIL_STYLES.matchupVsCell}">vs</td>` +
+            `<td width="${EMAIL_THEME.matchupColTeam}" style="${EMAIL_STYLES.matchupCell}">${formatMatchupTeamHtml_(vsMatch[2])}</td>` +
             `</tr>`
           );
         }
@@ -381,8 +400,9 @@ function buildWeeklyEmailHtmlBody(
         const team = m ? m[2].trim() : "";
         return (
           `<tr style="${bg}">` +
-          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(name)}</td>` +
-          `<td style="${EMAIL_STYLES.tdMuted}">${escapeHtml_(team)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColLead}" style="width:${EMAIL_THEME.weeklyColLead};${EMAIL_STYLES.td}">${escapeHtml_(name)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColTeam}" style="width:${EMAIL_THEME.weeklyColTeam};${EMAIL_STYLES.td}">${escapeHtml_(team)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColTrail}" style="width:${EMAIL_THEME.weeklyColTrail};${EMAIL_STYLES.td}"></td>` +
           `</tr>`
         );
       })
@@ -390,8 +410,9 @@ function buildWeeklyEmailHtmlBody(
     absencesHtml +=
       `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
       `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
-      `<th align="left" style="${EMAIL_STYLES.th}">Player</th>` +
-      `<th align="left" style="${EMAIL_STYLES.th}">Team</th>` +
+      `<th align="left" width="${EMAIL_THEME.weeklyColLead}" style="width:${EMAIL_THEME.weeklyColLead};${EMAIL_STYLES.th}">Player</th>` +
+      `<th align="left" width="${EMAIL_THEME.weeklyColTeam}" style="width:${EMAIL_THEME.weeklyColTeam};${EMAIL_STYLES.th}">Team</th>` +
+      `<th align="right" width="${EMAIL_THEME.weeklyColTrail}" style="width:${EMAIL_THEME.weeklyColTrail};${EMAIL_STYLES.th}"></th>` +
       `</tr>` +
       aRows +
       `</table>`;
@@ -409,9 +430,9 @@ function buildWeeklyEmailHtmlBody(
         const hcpText = p.handicap !== "" && p.handicap !== null ? p.handicap : "-";
         return (
           `<tr style="${bg}">` +
-          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(p.name)}</td>` +
-          `<td style="${EMAIL_STYLES.tdMuted}">${escapeHtml_(p.teamLabel || "")}</td>` +
-          `<td style="${EMAIL_STYLES.tdNumBold}">${escapeHtml_(hcpText)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColLead}" style="width:${EMAIL_THEME.weeklyColLead};${EMAIL_STYLES.td}">${escapeHtml_(p.name)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColTeam}" style="width:${EMAIL_THEME.weeklyColTeam};${EMAIL_STYLES.td}">${escapeHtml_(p.teamLabel || "")}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColTrail}" style="width:${EMAIL_THEME.weeklyColTrail};${EMAIL_STYLES.tdNumBold}">${escapeHtml_(hcpText)}</td>` +
           `</tr>`
         );
       })
@@ -419,9 +440,9 @@ function buildWeeklyEmailHtmlBody(
     hcpHtml +=
       `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
       `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
-      `<th align="left" style="${EMAIL_STYLES.th}">Player</th>` +
-      `<th align="left" style="${EMAIL_STYLES.th}">Team</th>` +
-      `<th align="right" style="${EMAIL_STYLES.th}">Hcp</th>` +
+      `<th align="left" width="${EMAIL_THEME.weeklyColLead}" style="width:${EMAIL_THEME.weeklyColLead};${EMAIL_STYLES.th}">Player</th>` +
+      `<th align="left" width="${EMAIL_THEME.weeklyColTeam}" style="width:${EMAIL_THEME.weeklyColTeam};${EMAIL_STYLES.th}">Team</th>` +
+      `<th align="right" width="${EMAIL_THEME.weeklyColTrail}" style="width:${EMAIL_THEME.weeklyColTrail};${EMAIL_STYLES.th}">Hcp</th>` +
       `</tr>` +
       pRows +
       `</table>`;
@@ -438,8 +459,8 @@ function buildWeeklyEmailHtmlBody(
         const hcpText = s.handicap !== "" && s.handicap !== null ? s.handicap : "-";
         return (
           `<tr style="${bg}">` +
-          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(s.name)}</td>` +
-          `<td style="${EMAIL_STYLES.tdNumBold}">${escapeHtml_(hcpText)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColSubName}" style="width:${EMAIL_THEME.weeklyColSubName};${EMAIL_STYLES.td}">${escapeHtml_(s.name)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColTrail}" style="width:${EMAIL_THEME.weeklyColTrail};${EMAIL_STYLES.tdNumBold}">${escapeHtml_(hcpText)}</td>` +
           `</tr>`
         );
       })
@@ -448,8 +469,8 @@ function buildWeeklyEmailHtmlBody(
       buildWeeklySectionHeading_("SUBSTITUTES / HANDICAPS") +
         `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
         `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
-        `<th align="left" style="${EMAIL_STYLES.th}">Substitute</th>` +
-        `<th align="right" style="${EMAIL_STYLES.th}">Hcp</th>` +
+        `<th align="left" width="${EMAIL_THEME.weeklyColSubName}" style="width:${EMAIL_THEME.weeklyColSubName};${EMAIL_STYLES.th}">Substitute</th>` +
+        `<th align="right" width="${EMAIL_THEME.weeklyColTrail}" style="width:${EMAIL_THEME.weeklyColTrail};${EMAIL_STYLES.th}">Hcp</th>` +
         `</tr>` +
         sRows +
         `</table>`,
@@ -465,10 +486,10 @@ function buildWeeklyEmailHtmlBody(
         const rankLabel = row.isTied ? `T${row.rank}` : `${row.rank}`;
         return (
           `<tr style="${bg}">` +
-          `<td style="${EMAIL_STYLES.tdMuted}">${escapeHtml_(rankLabel)}</td>` +
-          `<td style="${EMAIL_STYLES.td}">${escapeHtml_(row.teamLabel)}</td>` +
-          `<td style="${EMAIL_STYLES.tdNum}">${escapeHtml_(row.matchPoints)}</td>` +
-          `<td style="${EMAIL_STYLES.tdNumMuted}">${escapeHtml_(row.totalPoints)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColLead}" style="width:${EMAIL_THEME.weeklyColLead};${EMAIL_STYLES.td}">${escapeHtml_(rankLabel)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColTeam}" style="width:${EMAIL_THEME.weeklyColTeam};${EMAIL_STYLES.td}">${escapeHtml_(row.teamLabel)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColPts}" style="width:${EMAIL_THEME.weeklyColPts};${EMAIL_STYLES.tdNum}">${escapeHtml_(row.matchPoints)}</td>` +
+          `<td width="${EMAIL_THEME.weeklyColPts}" style="width:${EMAIL_THEME.weeklyColPts};${EMAIL_STYLES.tdNum}">${escapeHtml_(row.totalPoints)}</td>` +
           `</tr>`
         );
       })
@@ -476,10 +497,10 @@ function buildWeeklyEmailHtmlBody(
     pointsHtml +=
       `<table cellpadding="0" cellspacing="0" border="0" style="${EMAIL_STYLES.dataTable}">` +
       `<tr style="${EMAIL_STYLES.tableHeaderRow}">` +
-      `<th align="left" style="${EMAIL_STYLES.th}">Rank</th>` +
-      `<th align="left" style="${EMAIL_STYLES.th}">Team</th>` +
-      `<th align="right" style="${EMAIL_STYLES.th}">Match Pts</th>` +
-      `<th align="right" style="${EMAIL_STYLES.th}">Total Pts</th>` +
+      `<th align="left" width="${EMAIL_THEME.weeklyColLead}" style="width:${EMAIL_THEME.weeklyColLead};${EMAIL_STYLES.th}">Rank</th>` +
+      `<th align="left" width="${EMAIL_THEME.weeklyColTeam}" style="width:${EMAIL_THEME.weeklyColTeam};${EMAIL_STYLES.th}">Team</th>` +
+      `<th align="right" width="${EMAIL_THEME.weeklyColPts}" style="width:${EMAIL_THEME.weeklyColPts};${EMAIL_STYLES.th}">Match Pts</th>` +
+      `<th align="right" width="${EMAIL_THEME.weeklyColPts}" style="width:${EMAIL_THEME.weeklyColPts};${EMAIL_STYLES.th}">Total Pts</th>` +
       `</tr>` +
       stRows +
       `</table>`;
@@ -488,5 +509,5 @@ function buildWeeklyEmailHtmlBody(
   }
   parts.push(pointsHtml);
 
-  return wrapEmailHtml_(parts.join(""));
+  return wrapWeeklyEmailHtml_(parts.join(""));
 }

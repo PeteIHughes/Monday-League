@@ -23,6 +23,7 @@ interface ScorecardPageProps {
   onScoreChange: (slotKey: SlotKey, holeIndex: number, gross: number | null) => void;
   onGoSetup: () => void;
   onBackToHoleEntry: () => void;
+  onGoSummary: () => void;
   onClearRequest: () => void;
   onExport: () => void;
   isExporting: boolean;
@@ -40,6 +41,7 @@ export function ScorecardPage({
   onScoreChange,
   onGoSetup,
   onBackToHoleEntry,
+  onGoSummary,
   onClearRequest,
   onExport,
   isExporting,
@@ -388,6 +390,9 @@ export function ScorecardPage({
           <div className={shared.footerLeft}>
             <button type="button" className={shared.primaryBtn} onClick={onBackToHoleEntry}>
               Hole Scores
+            </button>
+            <button type="button" className={shared.secondaryBtn} onClick={onGoSummary}>
+              Match Summary
             </button>
             {hasEnteredScores && (
               <button type="button" className={shared.secondaryBtn} onClick={onClearRequest}>

@@ -37,6 +37,8 @@ interface AdminPageProps {
   adminScores: AdminPlayerScoreEntry[];
   adminTeamPoints: AdminTeamPointsEntry[];
   isSavingWeek: boolean;
+  darkModeEnabled: boolean;
+  isSavingDarkMode: boolean;
   isSavingPlayer: boolean;
   isSavingSub: boolean;
   isDeletingSub: boolean;
@@ -47,6 +49,7 @@ interface AdminPageProps {
   isSendingWeeklyEmail: boolean;
   feedback: AdminFeedback | null;
   onUpdateWeek: (nextWeek: number) => Promise<boolean>;
+  onUpdateDarkMode: (enabled: boolean) => Promise<boolean>;
   onAddPlayer: (
     teamName: string,
     playerName: string,
@@ -100,6 +103,8 @@ export function AdminPage({
   adminScores,
   adminTeamPoints,
   isSavingWeek,
+  darkModeEnabled,
+  isSavingDarkMode,
   isSavingPlayer,
   isSavingSub,
   isDeletingSub,
@@ -110,6 +115,7 @@ export function AdminPage({
   isSendingWeeklyEmail,
   feedback,
   onUpdateWeek,
+  onUpdateDarkMode,
   onAddPlayer,
   onAddSub,
   onDeleteSub,
@@ -358,6 +364,7 @@ export function AdminPage({
 
   const isBusy =
     isSavingWeek ||
+    isSavingDarkMode ||
     isSavingPlayer ||
     isSavingSub ||
     isDeletingSub ||
@@ -981,44 +988,78 @@ export function AdminPage({
         </section>
       </div>
 
-      <section className={styles.card} aria-label="Change Current Week">
-        <div className={shared.cardHeadingRow}>
-          <h2 className={shared.cardHeading}>Current Week</h2>
-          <span className={styles.metaText}>
-            {week !== null ? `Deployed: Week ${week}` : 'Not set'}
-          </span>
-        </div>
-
-        {renderSectionFeedback('week')}
-
-        <form onSubmit={handleWeekSubmit} className={styles.weekForm}>
-          <div className={styles.field}>
-            <select
-              id="admin-week-select"
-              className={styles.select}
-              value={selectedWeek}
-              disabled={isBusy}
-              onChange={(e) => setSelectedWeek(Number.parseInt(e.target.value, 10))}
-            >
-              {weekOptions.map((wk) => (
-                <option key={wk} value={wk}>
-                  Week {wk}
-                  {wk === week ? ' (Current)' : ''}
-                </option>
-              ))}
-            </select>
+      <div className={styles.formsGrid}>
+        <section className={styles.card} aria-label="Change Current Week">
+          <div className={shared.cardHeadingRow}>
+            <h2 className={shared.cardHeading}>Current Week</h2>
+            <span className={styles.metaText}>
+              {week !== null ? `Deployed: Week ${week}` : 'Not set'}
+            </span>
           </div>
 
-          <button
-            id="admin-save-week-btn"
-            type="submit"
-            className={`${shared.exportBtn} ${styles.formActionBtn}`}
-            disabled={isBusy || selectedWeek === week}
-          >
-            {isSavingWeek ? 'Updating...' : 'Update Week'}
-          </button>
-        </form>
-      </section>
+          {renderSectionFeedback('week')}
+
+          <form onSubmit={handleWeekSubmit} className={styles.weekForm}>
+            <div className={styles.field}>
+              <select
+                id="admin-week-select"
+                className={styles.select}
+                value={selectedWeek}
+                disabled={isBusy}
+                onChange={(e) => setSelectedWeek(Number.parseInt(e.target.value, 10))}
+              >
+                {weekOptions.map((wk) => (
+                  <option key={wk} value={wk}>
+                    Week {wk}
+                    {wk === week ? ' (Current)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              id="admin-save-week-btn"
+              type="submit"
+              className={`${shared.exportBtn} ${styles.formActionBtn}`}
+              disabled={isBusy || selectedWeek === week}
+            >
+              {isSavingWeek ? 'Updating...' : 'Update Week'}
+            </button>
+          </form>
+        </section>
+
+        <section className={styles.card} aria-label="Dark Mode Button">
+          <div className={shared.cardHeadingRow}>
+            <h2 className={shared.cardHeading}>Dark Mode Button</h2>
+            <span className={styles.metaText}>
+              {darkModeEnabled ? 'Shown' : 'Hidden'}
+            </span>
+          </div>
+
+          {renderSectionFeedback('darkMode')}
+
+          <p className={styles.sectionDescription}>
+            Controls whether the Dark Mode / Light Mode button appears in the top menu
+            based on the &ldquo;Dark Mode&rdquo; column on the Admin sheet.
+          </p>
+
+          <div className={styles.weeklyEmailActions}>
+            <button
+              id="admin-toggle-dark-mode-btn"
+              type="button"
+              className={`${darkModeEnabled ? shared.secondaryBtn : shared.primaryBtn} ${styles.formActionBtn}`}
+              disabled={isBusy}
+              onClick={() => void onUpdateDarkMode(!darkModeEnabled)}
+            >
+              {isSavingDarkMode
+                ? 'Updating...'
+                : darkModeEnabled
+                  ? 'Hide Dark Mode Button'
+                  : 'Show Dark Mode Button'}
+            </button>
+          </div>
+        </section>
+      </div>
 
       <section className={styles.card} aria-label="Edit Weekly Matchups">
         <div className={shared.cardHeadingRow}>

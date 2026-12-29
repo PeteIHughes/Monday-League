@@ -36,6 +36,46 @@ function handleSetCurrentWeek(ss, data) {
   };
 }
 
+function findAdminDarkModeColumn_(adminSheet) {
+  const lastCol = Math.max(adminSheet.getLastColumn(), 1);
+  const headers = adminSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  for (let c = 0; c < headers.length; c++) {
+    const h = String(headers[c] || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (h === "dark mode" || h === "darkmode") {
+      return c + 1;
+    }
+  }
+  return -1;
+}
+
+function handleSetDarkModeEnabled(ss, data) {
+  const raw = data.enabled;
+  const enabled =
+    raw === true ||
+    String(raw || "").trim().toLowerCase() === "yes" ||
+    String(raw || "").trim().toLowerCase() === "true";
+  const value = enabled ? "yes" : "no";
+
+  const adminSheet = getSheetByNames(ss, ["Admin"]);
+  if (!adminSheet) {
+    throw new Error('Could not find an "Admin" tab in the spreadsheet.');
+  }
+
+  let col = findAdminDarkModeColumn_(adminSheet);
+  if (col === -1) {
+    col = Math.max(adminSheet.getLastColumn(), 1) + 1;
+    adminSheet.getRange(1, col).setValue("Dark Mode");
+  }
+  adminSheet.getRange(2, col).setValue(value);
+
+  return {
+    status: "success",
+    action: "setDarkModeEnabled",
+    enabled: enabled,
+    value: value,
+  };
+}
+
 function syncPlayerScoreToHandicapsIfWeekExists(
   ss,
   weekNum,
@@ -71,6 +111,8 @@ function syncPlayerScoreToHandicapsIfWeekExists(
       break;
     }
   }
+
+  recalculateHandicapsColumn_(ss, "Handicaps");
 }
 
 function isWeekAlreadyTallied(ss, scoresSheet, weekNum) {
@@ -218,6 +260,100 @@ function updateHandicapsTab(ss, tabName, week, weekRows) {
   });
 
   hcpSheet.getRange(2, targetCol, lastRow - 1, 1).setValues(newColValues);
+  recalculateHandicapsColumn_(ss, tabName);
+}
+
+const HANDICAP_PAR_BASELINE = 36;
+
+function normalizeHandicapName_(name) {
+  return String(name || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function calculateHandicapFromScores_(weeklyScores) {
+  const allScores = [];
+
+  for (let i = 0; i < weeklyScores.length; i++) {
+    const raw = weeklyScores[i];
+    if (raw === "" || raw === null || raw === undefined) continue;
+    const num = Number(raw);
+    if (isFinite(num) && num > 0) {
+      allScores.push(num);
+    }
+  }
+
+  if (allScores.length === 0) return "";
+
+  const last3 = allScores.slice(-3);
+  if (last3.length === 1) {
+    return Math.round(last3[0] - HANDICAP_PAR_BASELINE);
+  }
+
+  const best2 = last3.slice().sort((a, b) => a - b).slice(0, 2);
+  const avg = (best2[0] + best2[1]) / 2;
+  return Math.round(avg - HANDICAP_PAR_BASELINE);
+}
+
+function recalculateHandicapsColumn_(ss, tabName) {
+  const hcpSheet = getSheetByNames(ss, [tabName || "Handicaps"]);
+  if (!hcpSheet) {
+    return { updatedCount: 0, skippedFormulaCount: 0 };
+  }
+
+  const lastRow = hcpSheet.getLastRow();
+  if (lastRow < 2) {
+    return { updatedCount: 0, skippedFormulaCount: 0 };
+  }
+
+  const lastCol = Math.max(hcpSheet.getLastColumn(), 2);
+  const dataRows = lastRow - 1;
+  const values = hcpSheet.getRange(2, 1, dataRows, lastCol).getValues();
+  const colBFormulas = hcpSheet.getRange(2, 2, dataRows, 1).getFormulas();
+
+  let updatedCount = 0;
+  let skippedFormulaCount = 0;
+
+  for (let i = 0; i < dataRows; i++) {
+    const existingFormula = String(colBFormulas[i][0] || "").trim();
+    if (existingFormula) {
+      skippedFormulaCount++;
+      continue;
+    }
+
+    const key = normalizeHandicapName_(values[i][0]);
+    if (!key) continue;
+
+    const weeklyScores = lastCol >= 3 ? values[i].slice(2) : [];
+    const nextHcp = calculateHandicapFromScores_(weeklyScores);
+
+    if (nextHcp !== "" && nextHcp !== values[i][1]) {
+      hcpSheet.getRange(i + 2, 2).setValue(nextHcp);
+      updatedCount++;
+    }
+  }
+
+  return {
+    updatedCount: updatedCount,
+    skippedFormulaCount: skippedFormulaCount,
+  };
+}
+
+/**
+ * Runnable from the Apps Script editor or via the "recalculateHandicaps" POST action.
+ * Updates non-formula cells in Handicaps column B from the player's weekly scores
+ * (average of the best 2 of the last 3 rounds minus par 36).
+ */
+function recalculateHandicaps(ssOverride) {
+  const ss = ssOverride || SpreadsheetApp.getActiveSpreadsheet();
+  const result = recalculateHandicapsColumn_(ss, "Handicaps");
+  return {
+    status: "success",
+    action: "recalculateHandicaps",
+    updatedCount: result.updatedCount,
+    skippedFormulaCount: result.skippedFormulaCount,
+  };
 }
 
 function advanceWeekTab(ss) {

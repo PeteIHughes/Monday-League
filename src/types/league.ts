@@ -3,14 +3,25 @@ export type PageId =
   | 'card'
   | 'hole'
   | 'summary'
+  | 'matchups'
+  | 'schedule'
   | 'standings'
   | 'handicaps'
   | 'absence'
+  | 'contacts'
+  | 'preferences'
   | 'admin';
 
 export interface UserRoleEntry {
   name: string;
   type: string;
+}
+
+export interface UserContactEntry {
+  name: string;
+  email: string;
+  textNumber: string;
+  textCarrier: string;
 }
 
 export type SlotKey = 'A0' | 'A1' | 'B0' | 'B1';
@@ -185,6 +196,37 @@ export interface AdminWeekExportPayload {
   updatedAt: string;
 }
 
+export interface AdminDarkModeExportPayload {
+  action: 'setDarkModeEnabled';
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface UpdateContactInfoPayload {
+  action: 'updateContactInfo';
+  name: string;
+  email: string;
+  textNumber: string;
+  textCarrier: string;
+  updatedAt: string;
+}
+
+export interface UserPreferenceEntry {
+  name: string;
+  darkMode: boolean;
+  communicationMethod: 'email' | 'text' | 'both';
+  defaultEntryPage: 'card' | 'hole';
+}
+
+export interface UpdatePreferencesPayload {
+  action: 'updatePreferences';
+  name: string;
+  darkMode: 'yes' | 'no';
+  communicationMethod: 'email' | 'text' | 'both';
+  defaultEntryPage: 'scorecard' | 'hole';
+  updatedAt: string;
+}
+
 export interface AdminAddPlayerPayload {
   action: 'addRosterPlayer';
   teamName: string;
@@ -296,6 +338,7 @@ export type AdminFeedbackSection =
   | 'subs'
   | 'players'
   | 'week'
+  | 'darkMode'
   | 'schedule'
   | 'scores';
 

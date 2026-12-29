@@ -3,11 +3,15 @@ import { AbsencePage } from './components/AbsencePage';
 import { AdminPage } from './components/AdminPage';
 import { AdminPasswordDialog } from './components/AdminPasswordDialog';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { ContactInfoPage } from './components/ContactInfoPage';
 import { ExportDialog } from './components/ExportDialog';
 import { HandicapsPage } from './components/HandicapsPage';
 import { HoleEntryPage } from './components/HoleEntryPage';
 import { LoginDialog } from './components/LoginDialog';
 import { MatchSetupPage } from './components/MatchSetupPage';
+import { MatchupsPage } from './components/MatchupsPage';
+import { PreferencesPage } from './components/PreferencesPage';
+import { SchedulePage } from './components/SchedulePage';
 import { ScorecardPage } from './components/ScorecardPage';
 import { StandingsPage } from './components/StandingsPage';
 import { SummaryPage } from './components/SummaryPage';
@@ -22,8 +26,11 @@ import {
   removeSubPlayerFromSheet,
   saveAdminPlayerScoreToSheet,
   saveAdminTeamPointsToSheet,
+  saveContactInfoToSheet,
   saveCurrentWeekToSheet,
+  saveDarkModeEnabledToSheet,
   savePlayerStatusToSheet,
+  savePreferencesToSheet,
   saveWeekScheduleToSheet,
   sendWeeklyEmailToSheet,
   verifyAdminPassword,
@@ -44,6 +51,8 @@ import type {
   Team,
   TeamSide,
   TeamStanding,
+  UserContactEntry,
+  UserPreferenceEntry,
   UserRoleEntry,
   WeekSchedule,
 } from './types/league';
@@ -74,13 +83,31 @@ import {
   upsertPlayerStatusRecord,
 } from './utils/scoring';
 import {
+  normalizeContactNameKey,
+  upsertContactEntry,
+} from './utils/contacts';
+import {
   clearStoredAppCache,
   createDefaultState,
   createDefaultTeamSetup,
   createEmptyHoleScores,
   createEmptyScoresMap,
 } from './utils/storage';
-import { applyTheme, getSavedTheme, saveTheme, type ThemeMode } from './utils/theme';
+import {
+  doesPageRequireUser,
+  getSafeFallbackPage,
+  getSectionById,
+  getSectionForPage,
+  type NavSectionId,
+} from './utils/navigation';
+import {
+  DEFAULT_USER_PREFERENCES,
+  normalizePreferenceUserKey,
+  resolveUserPreferences,
+  upsertPreferenceEntry,
+  type UserPreferences,
+} from './utils/preferences';
+import { applyTheme, clearSavedTheme, type ThemeMode } from './utils/theme';
 
 type ConfirmMode = 'all' | 'scores' | 'hole' | null;
 type ExportMode = 'match' | 'noshow';
@@ -92,23 +119,124 @@ export default function App() {
   const [subs, setSubs] = useState<Player[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [roles, setRoles] = useState<UserRoleEntry[]>([]);
+  const [contacts, setContacts] = useState<UserContactEntry[]>([]);
+  const [contactsSource, setContactsSource] = useState<'live' | 'unavailable'>('unavailable');
+  const [isSavingContact, setIsSavingContact] = useState(false);
   const [currentUser, setCurrentUser] = useState<string | null>(null);
   const [switchUserOpen, setSwitchUserOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemeMode>(() => getSavedTheme());
+  const [pendingPage, setPendingPage] = useState<PageId | null>(null);
+  const [userPreferences, setUserPreferences] = useState<UserPreferenceEntry[]>([]);
+  const [preferencesSource, setPreferencesSource] = useState<'live' | 'unavailable'>('unavailable');
+  const [isSavingPreferences, setIsSavingPreferences] = useState(false);
+  const [preferencesFeedback, setPreferencesFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    clearSavedTheme();
+    return 'light';
+  });
+  const [preferences, setPreferences] = useState<UserPreferences>(() => ({
+    ...DEFAULT_USER_PREFERENCES,
+  }));
+  const userPreferencesRef = useRef<UserPreferenceEntry[]>([]);
+  const preferencesRef = useRef<UserPreferences>({ ...DEFAULT_USER_PREFERENCES });
+  const recentPreferenceMutationsRef = useRef<
+    Map<string, { entry: UserPreferenceEntry; expiresAt: number }>
+  >(new Map());
+  const lastSectionPagesRef = useRef<Record<NavSectionId, PageId>>({
+    scoring: 'match',
+    user: 'contacts',
+    info: 'matchups',
+    admin: 'admin',
+  });
+  const [darkModeButtonEnabled, setDarkModeButtonEnabled] = useState(false);
   const [week, setWeek] = useState<number | null>(null);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
-  const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
-      saveTheme(next);
-      return next;
-    });
+  const applyPreferencesState = useCallback((next: UserPreferences) => {
+    preferencesRef.current = next;
+    setPreferences(next);
+    setTheme(next.darkMode ? 'dark' : 'light');
   }, []);
+
+  const handleUpdatePreferences = useCallback(
+    async (patch: Partial<UserPreferences>) => {
+      const current = preferencesRef.current;
+      const next: UserPreferences = {
+        darkMode:
+          typeof patch.darkMode === 'boolean' ? patch.darkMode : current.darkMode,
+        defaultEntryPage: patch.defaultEntryPage ?? current.defaultEntryPage,
+        communicationMethod:
+          patch.communicationMethod ?? current.communicationMethod,
+      };
+      applyPreferencesState(next);
+
+      const userName = currentUserRef.current;
+      if (!userName) {
+        return;
+      }
+
+      const entry: UserPreferenceEntry = {
+        name: userName,
+        darkMode: next.darkMode,
+        communicationMethod: next.communicationMethod,
+        defaultEntryPage: next.defaultEntryPage,
+      };
+      const nextList = upsertPreferenceEntry(userPreferencesRef.current, entry);
+      userPreferencesRef.current = nextList;
+      setUserPreferences(nextList);
+      recentPreferenceMutationsRef.current.set(
+        normalizePreferenceUserKey(userName),
+        { entry, expiresAt: Date.now() + 60_000 }
+      );
+
+      setIsSavingPreferences(true);
+      setPreferencesFeedback(null);
+      try {
+        const result = await savePreferencesToSheet({
+          name: userName,
+          darkMode: next.darkMode,
+          communicationMethod: next.communicationMethod,
+          defaultEntryPage: next.defaultEntryPage,
+        });
+        if (result.ok) {
+          setPreferencesFeedback({ ok: true, message: 'Saved' });
+        } else {
+          setPreferencesFeedback({
+            ok: false,
+            message: result.message || 'Could not save preferences to the sheet.',
+          });
+        }
+      } finally {
+        setIsSavingPreferences(false);
+      }
+    },
+    [applyPreferencesState]
+  );
+
+  const handleSetTheme = useCallback(
+    (next: ThemeMode) => {
+      void handleUpdatePreferences({ darkMode: next === 'dark' });
+    },
+    [handleUpdatePreferences]
+  );
+
+  const handleToggleTheme = useCallback(() => {
+    const nextDarkMode = !preferencesRef.current.darkMode;
+    if (!currentUserRef.current) {
+      setTheme(nextDarkMode ? 'dark' : 'light');
+      preferencesRef.current = { ...preferencesRef.current, darkMode: nextDarkMode };
+      setPreferences(preferencesRef.current);
+      return;
+    }
+    void handleUpdatePreferences({ darkMode: nextDarkMode });
+  }, [handleUpdatePreferences]);
   const [schedule, setSchedule] = useState<WeekSchedule[]>([]);
+  const [scheduleSource, setScheduleSource] = useState<'live' | 'unavailable'>('unavailable');
   const [standings, setStandings] = useState<TeamStanding[]>([]);
   const [handicaps, setHandicaps] = useState<PlayerHandicapEntry[]>([]);
   const [pointsSource, setPointsSource] = useState<'live' | 'unavailable'>('unavailable');
@@ -148,6 +276,7 @@ export default function App() {
   const [isVerifyingAdmin, setIsVerifyingAdmin] = useState(false);
   const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
   const [isSavingWeek, setIsSavingWeek] = useState(false);
+  const [isSavingDarkMode, setIsSavingDarkMode] = useState(false);
   const [isSavingPlayer, setIsSavingPlayer] = useState(false);
   const [isSavingSub, setIsSavingSub] = useState(false);
   const [isDeletingSub, setIsDeletingSub] = useState(false);
@@ -167,6 +296,10 @@ export default function App() {
     Map<string, { record: PlayerStatusRecord; expiresAt: number }>
   >(new Map());
   const recentAdminWeekRef = useRef<{ week: number; expiresAt: number } | null>(null);
+  const recentAdminDarkModeRef = useRef<{ enabled: boolean; expiresAt: number } | null>(null);
+  const recentContactMutationsRef = useRef<
+    Map<string, { entry: UserContactEntry; expiresAt: number }>
+  >(new Map());
   const recentRosterMutationsRef = useRef<
     Array<{
       teamName: string;
@@ -210,6 +343,9 @@ export default function App() {
       if (!preserveRecent) {
         recentSavesRef.current.clear();
         recentAdminWeekRef.current = null;
+        recentAdminDarkModeRef.current = null;
+        recentContactMutationsRef.current.clear();
+        recentPreferenceMutationsRef.current.clear();
         recentRosterMutationsRef.current = [];
         recentSubMutationsRef.current = [];
         recentScheduleMutationsRef.current = [];
@@ -219,8 +355,21 @@ export default function App() {
             recentSavesRef.current.delete(k);
           }
         }
+        for (const [k, v] of recentContactMutationsRef.current.entries()) {
+          if (v.expiresAt <= now) {
+            recentContactMutationsRef.current.delete(k);
+          }
+        }
+        for (const [k, v] of recentPreferenceMutationsRef.current.entries()) {
+          if (v.expiresAt <= now) {
+            recentPreferenceMutationsRef.current.delete(k);
+          }
+        }
         if (recentAdminWeekRef.current && recentAdminWeekRef.current.expiresAt <= now) {
           recentAdminWeekRef.current = null;
+        }
+        if (recentAdminDarkModeRef.current && recentAdminDarkModeRef.current.expiresAt <= now) {
+          recentAdminDarkModeRef.current = null;
         }
         recentRosterMutationsRef.current = recentRosterMutationsRef.current.filter(
           (item) => item.expiresAt > now
@@ -285,17 +434,50 @@ export default function App() {
           preserveRecent && recentAdminWeekRef.current
             ? recentAdminWeekRef.current.week
             : loaded.week;
+        const effectiveDarkModeEnabled =
+          preserveRecent && recentAdminDarkModeRef.current
+            ? recentAdminDarkModeRef.current.enabled
+            : loaded.darkModeEnabled;
+
+        let nextContacts = loaded.contacts;
+        if (preserveRecent && recentContactMutationsRef.current.size > 0) {
+          for (const { entry } of recentContactMutationsRef.current.values()) {
+            nextContacts = upsertContactEntry(nextContacts, entry);
+          }
+        }
+
+        let nextPreferences = loaded.preferences;
+        if (recentPreferenceMutationsRef.current.size > 0) {
+          for (const { entry, expiresAt } of recentPreferenceMutationsRef.current.values()) {
+            if (expiresAt > now) {
+              nextPreferences = upsertPreferenceEntry(nextPreferences, entry);
+            }
+          }
+        }
+        userPreferencesRef.current = nextPreferences;
 
         setTeams(nextTeams);
         setSubs(nextSubs);
         setCourses(loaded.courses);
         setRoles(loaded.roles);
+        setContacts(nextContacts);
+        setContactsSource(loaded.contactsSource);
+        setUserPreferences(nextPreferences);
+        setPreferencesSource(loaded.preferencesSource);
         setSchedule(nextSchedule);
+        setScheduleSource(loaded.scheduleSource);
         setStandings(loaded.standings);
         setHandicaps(loaded.handicaps);
         setPointsSource(loaded.pointsSource);
         setHandicapsSource(loaded.handicapsSource);
+        setDarkModeButtonEnabled(effectiveDarkModeEnabled);
         setWeek((prev) => (effectiveWeek !== null ? effectiveWeek : prev));
+
+        if (currentUserRef.current) {
+          applyPreferencesState(
+            resolveUserPreferences(nextPreferences, currentUserRef.current)
+          );
+        }
 
         if (currentUserRef.current && !isAdminUser(currentUserRef.current, loaded.roles)) {
           setIsAdminUnlocked(false);
@@ -304,7 +486,9 @@ export default function App() {
           setAdminWeekScores([]);
           setAdminWeekTeamPoints([]);
           setState((prev) =>
-            isPageAllowedForRole(prev.page, false) ? prev : { ...prev, page: 'match' }
+            isPageAllowedForRole(prev.page, false)
+              ? prev
+              : { ...prev, page: getSafeFallbackPage(currentUserRef.current) }
           );
         }
 
@@ -643,10 +827,50 @@ export default function App() {
     }
   };
 
+  const handleSaveContactInfo = useCallback(
+    async (input: {
+      name: string;
+      email: string;
+      textNumber: string;
+      textCarrier: string;
+    }): Promise<{ ok: boolean; message: string }> => {
+      setIsSavingContact(true);
+      try {
+        const result = await saveContactInfoToSheet(input);
+        if (result.ok) {
+          const updatedEntry: UserContactEntry = {
+            name: input.name,
+            email: input.email,
+            textNumber: input.textNumber,
+            textCarrier: input.textCarrier,
+          };
+          recentContactMutationsRef.current.set(
+            normalizeContactNameKey(input.name),
+            {
+              entry: updatedEntry,
+              expiresAt: Date.now() + 90_000,
+            }
+          );
+          setContacts((prev) => upsertContactEntry(prev, updatedEntry));
+        }
+        return { ok: result.ok, message: result.message };
+      } finally {
+        setIsSavingContact(false);
+      }
+    },
+    []
+  );
+
   const handleLoginSubmit = (userName: string) => {
     currentUserRef.current = userName;
     setCurrentUser(userName);
+    setPreferencesFeedback(null);
+    applyPreferencesState(
+      resolveUserPreferences(userPreferencesRef.current, userName)
+    );
     setSwitchUserOpen(false);
+    const targetPendingPage = pendingPage;
+    setPendingPage(null);
 
     const nextIsAdmin = isAdminUser(userName, roles);
     if (!nextIsAdmin) {
@@ -680,9 +904,11 @@ export default function App() {
       : null;
 
     setState((prev) => {
-      const nextPage = !isPageAllowedForRole(prev.page, nextIsAdmin)
-        ? 'match'
-        : prev.page;
+      const requestedPage = targetPendingPage ?? prev.page;
+      const nextPage = !isPageAllowedForRole(requestedPage, nextIsAdmin)
+        ? getSafeFallbackPage(userName)
+        : requestedPage;
+      lastSectionPagesRef.current[getSectionForPage(nextPage).id] = nextPage;
       if (shouldUpdateTeams && nextTeamA && nextTeamB) {
         return {
           ...prev,
@@ -709,6 +935,11 @@ export default function App() {
     if (!isPageAllowedForRole(page, isCurrentUserAdmin)) {
       return;
     }
+    if (doesPageRequireUser(page) && !currentUser) {
+      setPendingPage(page);
+      setSwitchUserOpen(true);
+      return;
+    }
     setExportStatus(null);
     if (page !== 'absence') {
       setStatusSaveFeedback(null);
@@ -728,7 +959,21 @@ export default function App() {
       setAdminAuthOpen(true);
       return;
     }
+    lastSectionPagesRef.current[getSectionForPage(page).id] = page;
     setState((prev) => ({ ...prev, page }));
+  };
+
+  const handleSelectSection = (sectionId: NavSectionId) => {
+    const activeSection = getSectionForPage(state.page);
+    if (sectionId === activeSection.id && sectionId !== 'admin') {
+      return;
+    }
+    const section = getSectionById(sectionId);
+    const targetPage =
+      sectionId === 'admin'
+        ? 'admin'
+        : lastSectionPagesRef.current[sectionId] || section.defaultPage;
+    handleNavigate(targetPage);
   };
 
   const handleAdminAuthSubmit = async (password: string) => {
@@ -740,6 +985,7 @@ export default function App() {
         setIsAdminUnlocked(true);
         setAdminAuthOpen(false);
         setAdminFeedback(null);
+        lastSectionPagesRef.current.admin = 'admin';
         setState((prev) => ({ ...prev, page: 'admin' }));
       } else {
         setAdminAuthError(result.message || 'Incorrect admin password.');
@@ -756,7 +1002,10 @@ export default function App() {
     setAdminWeekTeamPoints([]);
     setState((prev) => ({
       ...prev,
-      page: prev.page === 'admin' ? 'match' : prev.page,
+      page:
+        prev.page === 'admin'
+          ? getSafeFallbackPage(currentUserRef.current)
+          : prev.page,
     }));
   };
 
@@ -782,6 +1031,31 @@ export default function App() {
       return false;
     } finally {
       setIsSavingWeek(false);
+    }
+  };
+
+  const handleAdminUpdateDarkMode = async (enabled: boolean): Promise<boolean> => {
+    setIsSavingDarkMode(true);
+    setAdminFeedback(null);
+    try {
+      const result = await saveDarkModeEnabledToSheet(enabled);
+      setAdminFeedback({
+        section: 'darkMode',
+        ok: result.ok,
+        message: result.message,
+      });
+      if (result.ok) {
+        recentAdminDarkModeRef.current = {
+          enabled,
+          expiresAt: Date.now() + 90_000,
+        };
+        setDarkModeButtonEnabled(enabled);
+        await refreshLeagueData({ preserveRecentSaves: true });
+        return true;
+      }
+      return false;
+    } finally {
+      setIsSavingDarkMode(false);
     }
   };
 
@@ -1290,8 +1564,10 @@ export default function App() {
   const handleConfirmClear = () => {
     if (confirmMode === 'all') {
       autoCourseWeekRef.current = null;
-      const fresh = createDefaultState();
-      setState(fresh);
+      setState((prev) => ({
+        ...createDefaultState(),
+        page: prev.page,
+      }));
       void refreshLeagueData();
     } else if (confirmMode === 'scores') {
       setState((prev) => ({
@@ -1379,12 +1655,25 @@ export default function App() {
     <div className="app-shell">
       <TopNav
         activePage={state.page}
+        previewSection={
+          switchUserOpen &&
+          pendingPage &&
+          getSectionForPage(pendingPage).id === 'scoring' &&
+          !currentUser
+            ? 'scoring'
+            : null
+        }
         isAdmin={isCurrentUserAdmin}
         currentUser={currentUser}
         theme={theme}
+        showThemeToggle={darkModeButtonEnabled}
         onToggleTheme={handleToggleTheme}
+        onSelectSection={handleSelectSection}
         onNavigate={handleNavigate}
-        onSwitchUser={() => setSwitchUserOpen(true)}
+        onSwitchUser={() => {
+          setPendingPage(null);
+          setSwitchUserOpen(true);
+        }}
       />
 
       <main className="app-main">
@@ -1428,7 +1717,7 @@ export default function App() {
             onSlotAttendanceChange={handleSlotAttendanceChange}
             onSlotSubChange={handleSlotSubChange}
             onClearRequest={() => setConfirmMode('all')}
-            onEnterScores={() => handleNavigate('card')}
+            onEnterScores={() => handleNavigate(preferences.defaultEntryPage)}
             onExportNoShow={handleOpenNoShowExportDialog}
           />
         )}
@@ -1446,6 +1735,7 @@ export default function App() {
             onScoreChange={handleScoreChange}
             onGoSetup={() => handleNavigate('match')}
             onBackToHoleEntry={() => handleNavigate('hole')}
+            onGoSummary={() => handleNavigate('summary')}
             onClearRequest={() => setConfirmMode('scores')}
             onExport={handleOpenExportDialog}
             isExporting={isExporting}
@@ -1469,6 +1759,7 @@ export default function App() {
             onClearRequest={() => setConfirmMode('hole')}
             onGoSetup={() => handleNavigate('match')}
             onGoScorecard={() => handleNavigate('card')}
+            onGoSummary={() => handleNavigate('summary')}
             onExport={handleOpenExportDialog}
             isExporting={isExporting}
           />
@@ -1484,6 +1775,8 @@ export default function App() {
             teamBPlayers={teamBPlayers}
             scores={state.scores}
             onGoSetup={() => handleNavigate('match')}
+            onGoScorecard={() => handleNavigate('card')}
+            onGoHoleEntry={() => handleNavigate('hole')}
             onExport={
               allPlayersNoShow ? handleOpenNoShowExportDialog : handleOpenExportDialog
             }
@@ -1491,6 +1784,35 @@ export default function App() {
             allPlayersNoShow={allPlayersNoShow}
             exportStatus={exportStatus}
             onDismissExportStatus={() => setExportStatus(null)}
+          />
+        )}
+
+        {state.page === 'matchups' && (
+          <MatchupsPage
+            week={week}
+            isLoading={isWeekLoading}
+            schedule={schedule}
+            scheduleSource={scheduleSource}
+            teams={teams}
+            courses={courses}
+            standings={standings}
+            handicaps={handicaps}
+            playerStatuses={playerStatuses}
+            currentUser={currentUser}
+            onOpenSchedule={() => handleNavigate('schedule')}
+          />
+        )}
+
+        {state.page === 'schedule' && (
+          <SchedulePage
+            week={week}
+            isLoading={isWeekLoading}
+            schedule={schedule}
+            scheduleSource={scheduleSource}
+            teams={teams}
+            courses={courses}
+            playerStatuses={playerStatuses}
+            currentUser={currentUser}
           />
         )}
 
@@ -1518,6 +1840,8 @@ export default function App() {
         {state.page === 'absence' && (
           <AbsencePage
             week={week}
+            currentUser={currentUser}
+            isAdmin={isCurrentUserAdmin}
             isLoading={isWeekLoading}
             teams={teams}
             subs={subs}
@@ -1526,6 +1850,32 @@ export default function App() {
             saveFeedback={statusSaveFeedback}
             onSaveStatus={handleSavePlayerStatus}
             onRefresh={() => void refreshLeagueData({ preserveRecentSaves: false })}
+          />
+        )}
+
+        {state.page === 'contacts' && (
+          <ContactInfoPage
+            currentUser={currentUser}
+            loginNames={loginNames}
+            contacts={contacts}
+            contactsAvailable={contactsSource === 'live'}
+            isLoading={isWeekLoading}
+            isSaving={isSavingContact}
+            onSaveContact={handleSaveContactInfo}
+          />
+        )}
+
+        {state.page === 'preferences' && (
+          <PreferencesPage
+            currentUser={currentUser}
+            theme={theme}
+            preferences={preferences}
+            preferencesAvailable={preferencesSource === 'live'}
+            isLoading={isWeekLoading}
+            isSaving={isSavingPreferences}
+            saveFeedback={preferencesFeedback}
+            onChangeTheme={handleSetTheme}
+            onUpdatePreferences={(patch) => void handleUpdatePreferences(patch)}
           />
         )}
 
@@ -1540,6 +1890,8 @@ export default function App() {
             adminScores={adminWeekScores}
             adminTeamPoints={adminWeekTeamPoints}
             isSavingWeek={isSavingWeek}
+            darkModeEnabled={darkModeButtonEnabled}
+            isSavingDarkMode={isSavingDarkMode}
             isSavingPlayer={isSavingPlayer}
             isSavingSub={isSavingSub}
             isDeletingSub={isDeletingSub}
@@ -1550,6 +1902,7 @@ export default function App() {
             isSendingWeeklyEmail={isSendingWeeklyEmail}
             feedback={adminFeedback}
             onUpdateWeek={handleAdminUpdateWeek}
+            onUpdateDarkMode={handleAdminUpdateDarkMode}
             onAddPlayer={handleAdminAddPlayer}
             onAddSub={handleAdminAddSub}
             onDeleteSub={handleAdminDeleteSub}
@@ -1565,16 +1918,20 @@ export default function App() {
       </main>
 
       <LoginDialog
-        open={!currentUser || switchUserOpen}
+        open={switchUserOpen}
         loginNames={loginNames}
         initialUser={currentUser ?? ''}
         isLoading={isWeekLoading}
-        canCancel={Boolean(currentUser)}
+        canCancel
+        promptMessage={
+          pendingPage
+            ? `Select your name to open ${getSectionForPage(pendingPage).label}.`
+            : undefined
+        }
         onSubmit={handleLoginSubmit}
         onCancel={() => {
-          if (currentUser) {
-            setSwitchUserOpen(false);
-          }
+          setPendingPage(null);
+          setSwitchUserOpen(false);
         }}
       />
 

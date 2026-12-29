@@ -67,3 +67,21 @@ export function saveTheme(theme: ThemeMode): void {
     }
   }
 }
+
+export function clearSavedTheme(): void {
+  if (typeof document !== 'undefined') {
+    try {
+      document.cookie = `${THEME_STORAGE_KEY}=; Max-Age=0; Path=/; SameSite=Lax`;
+    } catch {
+      // Ignore restricted cookie access.
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(THEME_STORAGE_KEY);
+    } catch {
+      // Ignore restricted storage access.
+    }
+  }
+}

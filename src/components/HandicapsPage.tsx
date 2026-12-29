@@ -101,7 +101,7 @@ export function HandicapsPage({
           <div className={styles.filterToolbar}>
             <div className={styles.searchWrap}>
               <input
-                type="search"
+                type="text"
                 className={styles.searchInput}
                 placeholder="Search player or team…"
                 aria-label="Search player or team"
@@ -115,7 +115,20 @@ export function HandicapsPage({
                   aria-label="Clear search"
                   onClick={() => setSearchQuery('')}
                 >
-                  ×
+                  <svg
+                    width="17"
+                    height="17"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 4L12 12M12 4L4 12"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
                 </button>
               )}
             </div>

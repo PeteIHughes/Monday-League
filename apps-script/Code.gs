@@ -12,7 +12,13 @@ function doPost(e) {
       return jsonOutput(result);
     }
 
-    // Admin: add a player to Roster
+    // Admin: show/hide Dark Mode toggle button
+    if (data.action === "setDarkModeEnabled") {
+      const result = handleSetDarkModeEnabled(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Admin: add a player to Players
     if (data.action === "addRosterPlayer") {
       const result = handleAddRosterPlayer(ss, data);
       return jsonOutput(result);
@@ -30,9 +36,15 @@ function doPost(e) {
       return jsonOutput(result);
     }
 
-    // Admin: convert Absences & Handicaps names to formulas from Roster & Subs
+    // Admin: convert Absences & Handicaps names to formulas from Players
     if (data.action === "setupAutoPopulatedNames") {
       const result = setupAutoPopulatedNames(ss);
+      return jsonOutput(result);
+    }
+
+    // Admin: recalculate Handicaps column B from weekly scores
+    if (data.action === "recalculateHandicaps") {
+      const result = recalculateHandicaps(ss);
       return jsonOutput(result);
     }
 
@@ -57,6 +69,18 @@ function doPost(e) {
     // Player attendance update
     if (data.action === "setPlayerStatus") {
       const result = handleSetPlayerStatus(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Logged-on user: update Email, Text Number, and Text Carrier on Players sheet
+    if (data.action === "updateContactInfo") {
+      const result = handleUpdateContactInfo(ss, data);
+      return jsonOutput(result);
+    }
+
+    // Logged-on user: update per-user preferences on Players sheet
+    if (data.action === "updatePreferences") {
+      const result = handleUpdatePreferences(ss, data);
       return jsonOutput(result);
     }
 
@@ -104,8 +128,8 @@ function doPost(e) {
         .setNumberFormat("m/d/yyyy h:mm am/pm");
     }
 
-    const recipients = getRecipientEmails(ss, "eMails", "Email", "Admin");
-    const textRecipients = getTextRecipients(ss, "eMails", "Admin");
+    const recipients = getRecipientEmails(ss, "Players", "Email", "Admin");
+    const textRecipients = getTextRecipients(ss, "Players", "Admin");
 
     // Always send a per-submission email (and text when enabled) when recipients exist
     if (appendedRows.length > 0) {

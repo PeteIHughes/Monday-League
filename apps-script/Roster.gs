@@ -1,5 +1,5 @@
 const AUTO_NAMES_FORMULA =
-  '=IFERROR(UNIQUE(FILTER({Roster!B2:B; Subs!A2:A}, {Roster!B2:B; Subs!A2:A}<>"")), "")';
+  '=IFERROR(UNIQUE(FILTER(Players!A2:A, Players!A2:A<>"")), "")';
 
 function normalizePersonName_(name) {
   return String(name || "")
@@ -131,13 +131,16 @@ function syncNamesFormulaSheet_(ss, sheetName, extraHandicapsByName) {
 /**
  * Run once from the Apps Script editor (or via setupAutoPopulatedNames action)
  * to replace static names in Absences!A2 and Handicaps!A2 with dynamic
- * formulas referencing Roster!B2:B and Subs!A2:A while preserving and aligning
+ * formulas referencing Players!A2:A while preserving and aligning
  * all existing attendance and weekly score columns by player name.
  */
 function setupAutoPopulatedNames(ssOverride) {
   const ss = ssOverride || SpreadsheetApp.getActiveSpreadsheet();
   const absencesUpdated = syncNamesFormulaSheet_(ss, "Absences", null);
   const handicapsUpdated = syncNamesFormulaSheet_(ss, "Handicaps", null);
+  if (handicapsUpdated && typeof recalculateHandicapsColumn_ === "function") {
+    recalculateHandicapsColumn_(ss, "Handicaps");
+  }
 
   return {
     status: "success",
@@ -202,15 +205,34 @@ function syncDerivedNameSheetsAfterRosterMutation_(
       true,
       extraHandicapsByName,
     );
+    if (typeof recalculateHandicapsColumn_ === "function") {
+      recalculateHandicapsColumn_(ss, "Handicaps");
+    }
   }
 }
 
-function handleAddRosterPlayer(ss, data) {
-  const rosterSheet = getSheetByNames(ss, ["Roster"]);
-  if (!rosterSheet) {
-    throw new Error('Could not find a "Roster" tab in the spreadsheet.');
-  }
+function getConsolidatedPlayersSheet_(ss) {
+  const sheet = getSheetByNames(ss, ["Players", "Player"]);
+  if (!sheet || sheet.getLastRow() < 1) return null;
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const headers = sheet
+    .getRange(1, 1, 1, lastCol)
+    .getValues()[0]
+    .map((h) => String(h || "").trim().toLowerCase());
+  const nameCol = findHeaderIndexByCandidates_(headers, ["name", "player", "player name", "user"]);
+  const teamCol = findHeaderIndexByCandidates_(headers, ["team", "team name"]);
+  const typeCol = findHeaderIndexByCandidates_(headers, ["type", "role"]);
+  if (nameCol === -1 || teamCol === -1) return null;
+  return {
+    sheet: sheet,
+    headers: headers,
+    nameCol: nameCol + 1,
+    teamCol: teamCol + 1,
+    typeCol: typeCol !== -1 ? typeCol + 1 : -1,
+  };
+}
 
+function handleAddRosterPlayer(ss, data) {
   const teamName = String(data.teamName || "").trim();
   const playerName = String(data.playerName || "").trim();
   const handicap = Number(data.handicap);
@@ -219,9 +241,6 @@ function handleAddRosterPlayer(ss, data) {
     throw new Error("Missing teamName, playerName, or numeric handicap.");
   }
 
-  const snapshots = snapshotDerivedNameSheets_(ss);
-
-  // Remove selected teammate before adding new player
   const removeNames = Array.isArray(data.removePlayerNames)
     ? data.removePlayerNames
     : data.removePlayerName
@@ -231,40 +250,46 @@ function handleAddRosterPlayer(ss, data) {
     removeNames.map((n) => normalizePersonName_(n)).filter(Boolean),
   );
 
-  if (removeSet.size > 0 && rosterSheet.getLastRow() >= 2) {
-    const existingRows = rosterSheet
-      .getRange(2, 1, rosterSheet.getLastRow() - 1, 2)
-      .getValues();
-    const targetTeamNameLower = teamName.toLowerCase();
+  const snapshots = snapshotDerivedNameSheets_(ss);
+  const playersMeta = getConsolidatedPlayersSheet_(ss);
 
-    for (let i = existingRows.length - 1; i >= 0; i--) {
-      const rowTeamName = String(existingRows[i][0] || "")
-        .trim()
-        .toLowerCase();
-      const rowPlayer = normalizePersonName_(existingRows[i][1]);
+  if (!playersMeta) {
+    throw new Error('Could not find a "Players" tab with "Name" and "Team" columns in the spreadsheet.');
+  }
 
-      if (rowTeamName === targetTeamNameLower && removeSet.has(rowPlayer)) {
-        rosterSheet.deleteRow(i + 2);
+  const sheet = playersMeta.sheet;
+  const lastRow = sheet.getLastRow();
+  const targetTeamLower = teamName.toLowerCase();
+
+  if (removeSet.size > 0 && lastRow >= 2) {
+    const lastCol = Math.max(sheet.getLastColumn(), playersMeta.nameCol, playersMeta.teamCol);
+    const rows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const rowTeam = String(rows[i][playersMeta.teamCol - 1] || "").trim().toLowerCase();
+      const rowPlayer = normalizePersonName_(rows[i][playersMeta.nameCol - 1]);
+      if (rowTeam === targetTeamLower && removeSet.has(rowPlayer)) {
+        sheet.deleteRow(i + 2);
       }
     }
   }
 
-  // Prevent duplicate player names in Roster
-  const lastRow = rosterSheet.getLastRow();
-  if (lastRow >= 2) {
-    const existingNames = rosterSheet
-      .getRange(2, 2, lastRow - 1, 1)
-      .getValues();
+  const updatedLastRow = sheet.getLastRow();
+  if (updatedLastRow >= 2) {
+    const existingNames = sheet.getRange(2, playersMeta.nameCol, updatedLastRow - 1, 1).getValues();
     const duplicate = existingNames.some(
       (r) => normalizePersonName_(r[0]) === normalizePersonName_(playerName),
     );
     if (duplicate) {
-      throw new Error(`Player "${playerName}" is already in the Roster sheet.`);
+      throw new Error(`Player "${playerName}" is already in the Players sheet.`);
     }
   }
 
-  rosterSheet.appendRow([teamName, playerName, handicap]);
-  sortRosterByTeamNumber(rosterSheet);
+  const newRow = Math.max(updatedLastRow, 1) + 1;
+  sheet.getRange(newRow, playersMeta.nameCol).setValue(playerName);
+  sheet.getRange(newRow, playersMeta.teamCol).setValue(teamName);
+  if (playersMeta.typeCol !== -1) {
+    sheet.getRange(newRow, playersMeta.typeCol).setValue("Player");
+  }
 
   const extraHandicapsByName = new Map();
   extraHandicapsByName.set(normalizePersonName_(playerName), handicap);
@@ -279,34 +304,7 @@ function handleAddRosterPlayer(ss, data) {
   };
 }
 
-function sortRosterByTeamNumber(rosterSheet) {
-  const lastRow = rosterSheet.getLastRow();
-  if (lastRow < 3) return;
-
-  const lastCol = Math.max(rosterSheet.getLastColumn(), 3);
-  const range = rosterSheet.getRange(2, 1, lastRow - 1, lastCol);
-  const values = range.getValues();
-
-  // Preserve original row index so players
-  // within the same team stay in exact order
-  const indexed = values.map((row, idx) => ({ row: row, index: idx }));
-  indexed.sort((a, b) => {
-    const numA = extractTeamNumber(a.row[0]);
-    const numB = extractTeamNumber(b.row[0]);
-
-    if (numA !== numB) return numA - numB;
-    return a.index - b.index;
-  });
-
-  range.setValues(indexed.map((item) => item.row));
-}
-
 function handleAddSubPlayer(ss, data) {
-  const subsSheet = getSheetByNames(ss, ["Subs"]);
-  if (!subsSheet) {
-    throw new Error('Could not find a "Subs" tab in the spreadsheet.');
-  }
-
   const playerName = String(data.playerName || "").trim();
   const handicap = Number(data.handicap);
 
@@ -314,22 +312,30 @@ function handleAddSubPlayer(ss, data) {
     throw new Error("Missing playerName or numeric handicap.");
   }
 
-  // Prevent duplicate names in Subs
-  const lastRow = subsSheet.getLastRow();
+  const playersMeta = getConsolidatedPlayersSheet_(ss);
+  if (!playersMeta) {
+    throw new Error('Could not find a "Players" tab with "Name" and "Team" columns in the spreadsheet.');
+  }
+  if (playersMeta.typeCol === -1) {
+    throw new Error('The "Players" tab must include a "Type" column to add substitutes.');
+  }
+
+  const sheet = playersMeta.sheet;
+  const lastRow = sheet.getLastRow();
   if (lastRow >= 2) {
-    const existingNames = subsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    const existingNames = sheet.getRange(2, playersMeta.nameCol, lastRow - 1, 1).getValues();
     const duplicate = existingNames.some(
       (r) => normalizePersonName_(r[0]) === normalizePersonName_(playerName),
     );
     if (duplicate) {
-      throw new Error(
-        `Substitute "${playerName}" is already in the Subs sheet.`,
-      );
+      throw new Error(`Substitute "${playerName}" is already in the Players sheet.`);
     }
   }
 
   const snapshots = snapshotDerivedNameSheets_(ss);
-  subsSheet.appendRow([playerName, handicap]);
+  const newRow = Math.max(lastRow, 1) + 1;
+  sheet.getRange(newRow, playersMeta.nameCol).setValue(playerName);
+  sheet.getRange(newRow, playersMeta.typeCol).setValue("Sub");
 
   const extraHandicapsByName = new Map();
   extraHandicapsByName.set(normalizePersonName_(playerName), handicap);
@@ -344,11 +350,6 @@ function handleAddSubPlayer(ss, data) {
 }
 
 function handleRemoveSubPlayer(ss, data) {
-  const subsSheet = getSheetByNames(ss, ["Subs"]);
-  if (!subsSheet) {
-    throw new Error('Could not find a "Subs" tab in the spreadsheet.');
-  }
-
   const playerName = String(data.playerName || "")
     .replace(/\s+/g, " ")
     .trim();
@@ -356,17 +357,28 @@ function handleRemoveSubPlayer(ss, data) {
     throw new Error("Missing playerName.");
   }
 
-  const snapshots = snapshotDerivedNameSheets_(ss);
   const targetLower = normalizePersonName_(playerName);
-  const lastRow = subsSheet.getLastRow();
+  const playersMeta = getConsolidatedPlayersSheet_(ss);
+  if (!playersMeta) {
+    throw new Error('Could not find a "Players" tab with "Name" and "Team" columns in the spreadsheet.');
+  }
+  if (playersMeta.typeCol === -1) {
+    throw new Error('The "Players" tab must include a "Type" column to remove substitutes.');
+  }
+
+  const sheet = playersMeta.sheet;
+  const snapshots = snapshotDerivedNameSheets_(ss);
+  const lastRow = sheet.getLastRow();
   let removedCount = 0;
 
   if (lastRow >= 2) {
-    const colA = subsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
-    for (let i = colA.length - 1; i >= 0; i--) {
-      const rowName = normalizePersonName_(colA[i][0]);
-      if (rowName === targetLower) {
-        subsSheet.deleteRow(i + 2);
+    const lastCol = Math.max(sheet.getLastColumn(), playersMeta.nameCol, playersMeta.typeCol);
+    const rows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const rowName = normalizePersonName_(rows[i][playersMeta.nameCol - 1]);
+      const rowType = String(rows[i][playersMeta.typeCol - 1] || "").trim().toLowerCase();
+      if (rowName === targetLower && rowType === "sub") {
+        sheet.deleteRow(i + 2);
         removedCount++;
       }
     }

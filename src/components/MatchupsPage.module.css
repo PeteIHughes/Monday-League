@@ -1,0 +1,438 @@
+.pageTitleWeekNumber {
+  display: inline-block;
+  padding: 0 9px;
+  margin: 0 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--green-200);
+  background-color: var(--green-100);
+  color: var(--text-success-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .card {
+    padding: 20px;
+  }
+}
+
+.weekFrame {
+  border: 1px solid var(--blue-700);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  box-shadow: 0 0 0 1px rgba(29, 78, 216, 0.14);
+  overflow: hidden;
+}
+
+.weekHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 12px 16px;
+  background-color: var(--blue-100);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.weekTitleGroup {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.weekTitle {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-heading);
+}
+
+.weekDate {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.weekCourse {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-accent);
+}
+
+.legendRow {
+  padding: 9px 16px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.legendText {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.legendDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.matchupsGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  padding: 10px 16px 16px;
+}
+
+@media (min-width: 720px) {
+  .matchupsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.matchupCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-subtle);
+}
+
+.matchupCardUser {
+  border-color: var(--green-600);
+  background-color: var(--green-25);
+}
+
+.teamSide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.teamSideRight {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.teamHeading {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  line-height: 1.25;
+  max-width: 100%;
+}
+
+.teamHeadingRight {
+  justify-content: flex-end;
+}
+
+.teamName {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-heading);
+  white-space: nowrap;
+}
+
+.teamDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.teamPoints {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-accent);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.playersList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+}
+
+.playersListRight {
+  align-items: flex-end;
+}
+
+.playerRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  line-height: 1.3;
+  max-width: 100%;
+}
+
+.playerRowRight {
+  justify-content: flex-end;
+}
+
+.playerName {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playerDot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.playerHandicap {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.playerRowAbsent {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--error-border);
+  background-color: var(--error-bg-soft);
+}
+
+.playerRowAbsent .playerName,
+.playerRowAbsent .playerHandicap {
+  color: var(--text-danger);
+}
+
+.playerRowAbsent .playerDot {
+  background-color: var(--text-danger);
+  opacity: 0.7;
+}
+
+.vsDivider {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 3px 4px 0;
+  white-space: nowrap;
+  align-self: center;
+}
+
+.emptyWeekText {
+  margin: 0;
+  padding: 16px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.noticeBox {
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.actionBtn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--text-accent);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.actionBtn:hover {
+  background-color: var(--blue-50);
+}
+
+@media (max-width: 520px) {
+  .card {
+    padding: 12px;
+  }
+
+  .weekHeader {
+    padding: 10px 12px;
+  }
+
+  .legendRow {
+    padding: 8px 12px 2px;
+    justify-content: flex-start;
+  }
+
+  .matchupsGrid {
+    padding: 8px 12px 12px;
+    gap: 8px;
+  }
+
+  .matchupCard {
+    padding: 11px 10px;
+    gap: 6px;
+  }
+
+  .teamHeading {
+    gap: 0 6px;
+  }
+
+  .teamName {
+    font-size: 0.9rem;
+  }
+
+  .teamDot {
+    width: 5px;
+    height: 5px;
+  }
+
+  .teamPoints {
+    font-size: 0.82rem;
+  }
+
+  .playerRow {
+    gap: 6px;
+  }
+
+  .playerName {
+    font-size: 0.78rem;
+  }
+
+  .playerDot {
+    width: 4px;
+    height: 4px;
+  }
+
+  .playerHandicap {
+    font-size: 0.78rem;
+  }
+
+  .vsDivider {
+    font-size: 0.72rem;
+    padding: 0 2px;
+  }
+}
+
+.weekAbsences {
+  border-top: 1px solid var(--border-subtle);
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weekAbsencesHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.weekAbsencesTitle {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-danger);
+}
+
+.weekAbsencesCount {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.weekAbsencesList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+@media (min-width: 680px) {
+  .weekAbsencesList {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 8px;
+  }
+}
+
+.weekAbsentItem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--error-border);
+  background-color: var(--error-bg-soft);
+}
+
+.weekAbsentName {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.weekAbsentMeta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .weekAbsences {
+    padding: 10px 12px;
+  }
+}

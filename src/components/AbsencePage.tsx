@@ -13,6 +13,8 @@ const AVAILABLE_WEEKS_COUNT = 20;
 
 interface AbsencePageProps {
   week: number | null;
+  currentUser: string | null;
+  isAdmin: boolean;
   isLoading: boolean;
   teams: Team[];
   subs: Player[];
@@ -39,6 +41,8 @@ interface RosterPersonOption {
 
 export function AbsencePage({
   week,
+  currentUser,
+  isAdmin,
   isLoading,
   teams,
   subs,
@@ -50,7 +54,10 @@ export function AbsencePage({
 }: AbsencePageProps) {
   const [selectedWeekState, setSelectedWeekState] = useState<number | null>(null);
   const [selectedPersonKey, setSelectedPersonKey] = useState('');
-  const [chosenStatus, setChosenStatus] = useState<PlayerAttendanceStatus>('absent');
+  const [statusChoiceOverride, setStatusChoiceOverride] = useState<{
+    key: string;
+    status: PlayerAttendanceStatus;
+  } | null>(null);
 
   const weekOptions = useMemo(() => {
     if (week === null) return [];
@@ -116,14 +123,36 @@ export function AbsencePage({
     return map;
   }, [statusesForSelectedWeek]);
 
+  const currentUserLower = (currentUser ?? '').trim().toLowerCase();
+
+  const currentUserOption = useMemo(
+    () =>
+      currentUserLower
+        ? (allOptions.find(
+            (opt) => opt.name.trim().toLowerCase() === currentUserLower
+          ) ?? null)
+        : null,
+    [allOptions, currentUserLower]
+  );
+
+  const effectivePersonKey = isAdmin
+    ? selectedPersonKey
+    : (currentUserOption?.key ?? '');
+
   const selectedPerson = useMemo(
-    () => allOptions.find((opt) => opt.key === selectedPersonKey) ?? null,
-    [allOptions, selectedPersonKey]
+    () => allOptions.find((opt) => opt.key === effectivePersonKey) ?? null,
+    [allOptions, effectivePersonKey]
   );
 
   const selectedCurrentStatus: PlayerAttendanceStatus | null = selectedPerson
     ? (statusByName.get(selectedPerson.name.toLowerCase())?.status ?? 'present')
     : null;
+
+  const choiceContextKey = `${activeWeek ?? 'none'}::${effectivePersonKey}`;
+  const chosenStatus: PlayerAttendanceStatus =
+    statusChoiceOverride?.key === choiceContextKey
+      ? statusChoiceOverride.status
+      : (selectedCurrentStatus ?? 'absent');
 
   const absentRecords = useMemo(() => {
     return statusesForSelectedWeek
@@ -136,25 +165,13 @@ export function AbsencePage({
     const parsed = Number.parseInt(nextWeekRaw, 10);
     if (Number.isNaN(parsed) || week === null || parsed < week) return;
     setSelectedWeekState(parsed);
-    if (selectedPerson) {
-      const nextRec = allStatuses.find(
-        (s) =>
-          (s.week === parsed || (s.week === null && parsed === week)) &&
-          s.playerName.toLowerCase() === selectedPerson.name.toLowerCase()
-      );
-      setChosenStatus(nextRec?.status ?? 'present');
-    }
+    setStatusChoiceOverride(null);
   };
 
   const handlePersonChange = (nextKey: string) => {
+    if (!isAdmin) return;
     setSelectedPersonKey(nextKey);
-    const person = allOptions.find((opt) => opt.key === nextKey);
-    if (person) {
-      const current = statusByName.get(person.name.toLowerCase())?.status ?? 'present';
-      setChosenStatus(current);
-    } else {
-      setChosenStatus('absent');
-    }
+    setStatusChoiceOverride(null);
   };
 
   const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
@@ -167,14 +184,11 @@ export function AbsencePage({
       selectedPerson.teamName,
       chosenStatus
     );
-    if (saved && activeWeek !== week) {
-      setSelectedWeekState(null);
-      const currentRec = allStatuses.find(
-        (s) =>
-          (s.week === week || s.week === null) &&
-          s.playerName.toLowerCase() === selectedPerson.name.toLowerCase()
-      );
-      setChosenStatus(currentRec?.status ?? 'present');
+    if (saved) {
+      setStatusChoiceOverride(null);
+      if (activeWeek !== week) {
+        setSelectedWeekState(null);
+      }
     }
   };
 
@@ -239,11 +253,17 @@ export function AbsencePage({
               <select
                 id="absence-person-select"
                 className={styles.select}
-                value={selectedPersonKey}
-                disabled={isSaving}
+                value={effectivePersonKey}
+                disabled={isSaving || !isAdmin}
                 onChange={(e) => handlePersonChange(e.target.value)}
               >
-                <option value="">-- Select Name --</option>
+                {!isAdmin && !currentUserOption ? (
+                  <option value="">
+                    {currentUser ? `${currentUser}` : '-- Select Name --'}
+                  </option>
+                ) : (
+                  <option value="">-- Select Name --</option>
+                )}
                 <optgroup label="Team Players">
                   {playerOptions.map((opt) => (
                     <option key={opt.key} value={opt.key}>
@@ -293,7 +313,12 @@ export function AbsencePage({
                 className={`${styles.statusChoiceBtn} ${
                   chosenStatus === 'present' ? styles.statusChoicePresentActive : ''
                 }`}
-                onClick={() => setChosenStatus('present')}
+                onClick={() =>
+                  setStatusChoiceOverride({
+                    key: choiceContextKey,
+                    status: 'present',
+                  })
+                }
               >
                 Playing
               </button>
@@ -306,7 +331,12 @@ export function AbsencePage({
                 className={`${styles.statusChoiceBtn} ${
                   chosenStatus === 'absent' ? styles.statusChoiceAbsentActive : ''
                 }`}
-                onClick={() => setChosenStatus('absent')}
+                onClick={() =>
+                  setStatusChoiceOverride({
+                    key: choiceContextKey,
+                    status: 'absent',
+                  })
+                }
               >
                 Absent
               </button>
@@ -353,37 +383,45 @@ export function AbsencePage({
           </p>
         ) : (
           <ul className={styles.absentList}>
-            {absentRecords.map((rec) => (
-              <li key={rec.playerName} className={styles.absentRow}>
-                <div className={styles.absentIdentity}>
-                  <span className={styles.absentName}>{rec.playerName}</span>
-                  <span className={styles.absentMeta}>
-                    {rec.role === 'sub'
-                      ? 'Sub'
-                      : rec.teamName
-                        ? formatTeamLabel(rec.teamName)
-                        : 'Player'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className={styles.markPlayingBtn}
-                  disabled={isSaving || activeWeek === null}
-                  onClick={() => {
-                    if (activeWeek === null) return;
-                    void onSaveStatus(
-                      activeWeek,
-                      rec.playerName,
-                      rec.role,
-                      rec.teamName || (rec.role === 'sub' ? 'Sub' : ''),
-                      'present'
-                    );
-                  }}
-                >
-                  Playing
-                </button>
-              </li>
-            ))}
+            {absentRecords.map((rec) => {
+              const canToggleBack =
+                isAdmin ||
+                (Boolean(currentUserLower) &&
+                  rec.playerName.trim().toLowerCase() === currentUserLower);
+              return (
+                <li key={rec.playerName} className={styles.absentRow}>
+                  <div className={styles.absentIdentity}>
+                    <span className={styles.absentName}>{rec.playerName}</span>
+                    <span className={styles.absentMeta}>
+                      {rec.role === 'sub'
+                        ? 'Sub'
+                        : rec.teamName
+                          ? formatTeamLabel(rec.teamName)
+                          : 'Player'}
+                    </span>
+                  </div>
+                  {canToggleBack && (
+                    <button
+                      type="button"
+                      className={styles.markPlayingBtn}
+                      disabled={isSaving || activeWeek === null}
+                      onClick={() => {
+                        if (activeWeek === null) return;
+                        void onSaveStatus(
+                          activeWeek,
+                          rec.playerName,
+                          rec.role,
+                          rec.teamName || (rec.role === 'sub' ? 'Sub' : ''),
+                          'present'
+                        );
+                      }}
+                    >
+                      Playing
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

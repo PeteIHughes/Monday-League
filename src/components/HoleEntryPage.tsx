@@ -24,6 +24,7 @@ interface HoleEntryPageProps {
   onClearRequest: () => void;
   onGoSetup: () => void;
   onGoScorecard: () => void;
+  onGoSummary: () => void;
   onExport: () => void;
   isExporting: boolean;
 }
@@ -53,6 +54,7 @@ export function HoleEntryPage({
   onClearRequest,
   onGoSetup,
   onGoScorecard,
+  onGoSummary,
   onExport,
   isExporting,
 }: HoleEntryPageProps) {
@@ -435,6 +437,9 @@ export function HoleEntryPage({
           <div className={shared.footerLeft}>
             <button type="button" className={shared.primaryBtn} onClick={onGoScorecard}>
               Scorecard
+            </button>
+            <button type="button" className={shared.secondaryBtn} onClick={onGoSummary}>
+              Match Summary
             </button>
             {hasCurrentHoleScores && (
               <button type="button" className={shared.secondaryBtn} onClick={onClearRequest}>

@@ -7,6 +7,7 @@ interface LoginDialogProps {
   initialUser: string;
   isLoading: boolean;
   canCancel: boolean;
+  promptMessage?: string;
   onSubmit: (userName: string) => void;
   onCancel: () => void;
 }
@@ -16,6 +17,7 @@ function LoginDialogInner({
   initialUser,
   isLoading,
   canCancel,
+  promptMessage,
   onSubmit,
   onCancel,
 }: Omit<LoginDialogProps, 'open'>) {
@@ -37,19 +39,28 @@ function LoginDialogInner({
     onSubmit(resolvedValue);
   };
 
+  const handleKeyDownEscape = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && canCancel) {
+      e.preventDefault();
+      onCancel();
+    }
+  };
+
   return (
     <div
       className={styles.backdrop}
       role="dialog"
       aria-modal="true"
       aria-labelledby="login-dialog-title"
+      onKeyDown={handleKeyDownEscape}
     >
       <div className={styles.dialog}>
         <h2 id="login-dialog-title" className={styles.title}>
           Monday League
         </h2>
+
         <p className={styles.meta}>
-          Who is logging on? Select your name to continue.
+          {promptMessage || 'Who is logging on? Select your name to continue.'}
         </p>
 
         <div className={styles.field}>
@@ -67,9 +78,6 @@ function LoginDialogInner({
               if (e.key === 'Enter' && resolvedValue) {
                 e.preventDefault();
                 handleConfirm();
-              } else if (e.key === 'Escape' && canCancel) {
-                e.preventDefault();
-                onCancel();
               }
             }}
           >
